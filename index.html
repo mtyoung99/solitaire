@@ -1234,11 +1234,14 @@ function after(res){
   else if(!G.over){
     const m=K.bestMove(G);
     if(!m)tip(G.win?'No moves left. This deal can be won: Rewind takes you back to the last point where it still could be.':'No moves left. Undo a few moves or start a new deal.',0,G.win?'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tRe">Restart</button><button id="tNew">New deal</button></div>':'<div class="tb"><button id="tUndo">Undo</button><button id="tRe">Restart</button><button class="pri" id="tNew">New deal</button></div>');
-    else if(G.mode==='klondike'&&G.idle>=2&&m.k==='draw'&&!G._stuckShown){G._stuckShown=true;tip(G.win?'You\'ve been through the stock twice with nothing new to play. If you\'re stuck, Rewind takes you back to the last point where this deal could still be won.':'You\'ve been through the stock twice with nothing new to play. This deal may be stuck.',0,G.win?'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tRe">Restart</button><button id="tNew">New deal</button></div>':'<div class="tb"><button id="tUndo">Undo</button><button id="tRe">Restart</button><button class="pri" id="tNew">New deal</button></div>')}
+    else if(G.mode==='klondike'&&G.idle>=2&&m.k==='draw'&&!G._stuckShown){G._stuckShown=true;
+      const h=G.win?solverHint():null;
+      if(h&&!h.lost)tip('You\'ve been through the stock twice with nothing new to play, but this deal can still be won from here. The way forward is a move that\'s easy to miss.',0,'<div class="tb"><button id="tHint" class="pri">Show next move</button><button id="tX">Got it</button></div>');
+      else tip(G.win?'You\'ve been through the stock twice with nothing new to play, and I can\'t find a way to win from here. Rewind goes back to the last point where this deal could still be won.':'You\'ve been through the stock twice with nothing new to play. This deal may be stuck.',0,G.win?'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tRe">Restart</button><button id="tNew">New deal</button></div>':'<div class="tb"><button id="tUndo">Undo</button><button id="tRe">Restart</button><button class="pri" id="tNew">New deal</button></div>')}
   }
   save();render();
 }
-$('tip').addEventListener('click',e=>{if(e.target.id==='tUndo'){$('tip').hidden=true;undo()}if(e.target.id==='tNew'){$('tip').hidden=true;openSetup(G.mode)}if(e.target.id==='tRe'){$('tip').hidden=true;restart(G)}if(e.target.id==='tRw'){rewind()}});
+$('tip').addEventListener('click',e=>{if(e.target.id==='tUndo'){$('tip').hidden=true;undo()}if(e.target.id==='tNew'){$('tip').hidden=true;openSetup(G.mode)}if(e.target.id==='tRe'){$('tip').hidden=true;restart(G)}if(e.target.id==='tRw'){rewind()}if(e.target.id==='tX'){$('tip').hidden=true}if(e.target.id==='tHint'){$('tip').hidden=true;$('hintBtn').click()}});
 /* Rewind: find the latest point in your history from which the deal can still be won.
    Once a deal can't be won, nothing later can fix it, so the history splits cleanly into
    "still winnable" then "not". A binary search with the solver finds the split in a few checks. */
@@ -1251,7 +1254,7 @@ async function rewind(){
   const LIM={klondike:60000,freecell:60000,pyramid:150000,spider:60000}[G.mode];
   const can=async i=>{await pause();try{return SOLV[G.mode].solve(JSON.parse(JSON.stringify(states[i])),LIM).ok}catch(e){return false}};
   const last=states.length-1;
-  if(await can(last)){busy=false;rewinding=false;tip('Good news: you can still win from here. Try Hint, or look again at the stock.',4500);return}
+  if(await can(last)){busy=false;rewinding=false;tip('Good news: you can still win from here. Hint will show you the way, one move at a time.',0,'<div class="tb"><button id="tHint" class="pri">Show next move</button><button id="tX">Got it</button></div>');return}
   let lo=-1,hi=last;
   while(hi-lo>1){const mid=(lo+hi)>>1;if(await can(mid))lo=mid;else hi=mid}
   busy=false;rewinding=false;
@@ -1273,15 +1276,81 @@ function doDraw(){
 }
 function undo(){if(!hist.length||busy)return;G=JSON.parse(hist.pop());G.over=false;SND.tick();$('tip').hidden=true;clearHint();sel=null;save();render()}
 $('undoBtn').addEventListener('click',undo);
-$('hintBtn').addEventListener('click',()=>{
-  if(!G||G.over)return;clearHint();const m=K.bestMove(G);
+/* For winnable deals, Hint follows the solver's actual winning line, so it never leads into a dead end. */
+const ccode=c=>c.s*13+c.r-1;
+function hintFor(H,x){ // turn one solver step into the app move to show for position H
+  const mv=(from,n,to)=>{const g=from.p==='t'?K.grab(H,from,H.t[from.i].length-n):K.grab(H,from);if(!g)return null;return{k:'move',from,n,to,k0:from.p==='t'?H.t[from.i].length-n:undefined,cards:g}};
+  const fs=c=>{for(let j=0;j<4;j++)if(K.canPlace(H,[c],{p:'f',i:j}))return j;return -1};
+  if(H.mode==='klondike'){
+    if(x.k==='wf'||x.k==='wt'){
+      const w=K.top(H.waste);
+      if(!w||ccode(w)!==x.c){const c={s:(x.c/13)|0,r:x.c%13+1};return{m:{k:'draw'},text:`Keep turning the stock until the <b>${K.nm(c)}</b> is on top of the waste pile. It's needed next.`,again:true}}
+      return{m:mv({p:'w'},1,x.k==='wf'?{p:'f',i:fs(w)}:{p:'t',i:x.j})};
+    }
+    if(x.k==='tf')return{m:mv({p:'t',i:x.i},1,{p:'f',i:fs(K.top(H.t[x.i]))})};
+    if(x.k==='tt')return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})};
+    if(x.k==='ft'){const fi=H.f.findIndex(f=>f.length&&ccode(K.top(f))===x.c);return{m:mv({p:'f',i:fi},1,{p:'t',i:x.j}),extra:' Taking a card back off a foundation is the key move here.'}}
+  }
+  if(H.mode==='freecell'){
+    if(x.k==='tf')return{m:mv({p:'t',i:x.i},1,{p:'f',i:fs(K.top(H.t[x.i]))})};
+    if(x.k==='tt')return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})};
+    if(x.k==='tc')return{m:mv({p:'t',i:x.i},1,{p:'c',i:x.j})};
+    if(x.k==='cf')return{m:mv({p:'c',i:x.ci},1,{p:'f',i:fs(H.cells[x.ci])})};
+    if(x.k==='ct')return{m:mv({p:'c',i:x.ci},1,{p:'t',i:x.j})};
+  }
+  if(H.mode==='spider'){if(x.k==='d')return{m:{k:'deal'}};return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})}}
+  if(H.mode==='pyramid'){if(x.k==='draw')return{m:{k:'draw'}};const ref=v=>v==='w'?{p:'w'}:{p:'py',i:v};return{m:{k:'pair',a:ref(x.a),b:x.b==null?null:ref(x.b)}}}
+  return null;
+}
+const sig=H=>JSON.stringify([H.t,H.f,H.stock,H.waste,H.cells,H.py,H.passes].map(v=>v==null?0:JSON.stringify(v,(k,val)=>val&&typeof val==='object'&&'id'in val?val.id+(val.u?'+':'-'):val)));
+function doAct(H,m){ // apply an app move to a copy of the game
+  if(m.k==='draw')return!!K.draw(H);
+  if(m.k==='deal')return!K.spiderDeal(H).err;
+  if(m.k==='pair'){if(!K.pyCanPair(H,m.a,m.b))return false;K.pyRemove(H,m.a,m.b);return true}
+  if(!m.cards||!K.canPlace(H,m.cards,m.to))return false;K.move(H,{from:m.from,n:m.n,to:m.to});return true;
+}
+/* The plan: the solver's winning line turned into app moves, with the position before each one.
+   Hints follow the plan while you stay on it, so they never go round in circles. */
+let PLAN=null;
+function makePlan(){
+  const SV=SOLV[G.mode];if(!SV)return null;
+  const LIM={klondike:60000,freecell:60000,pyramid:150000,spider:80000}[G.mode];
+  let r;try{r=SV.solve(JSON.parse(JSON.stringify(G)),LIM)}catch(e){return null}
+  if(!r.ok)return{lost:true};
+  const H=JSON.parse(JSON.stringify(G)),steps=[];
+  for(const x of r.path){
+    for(let g=0;g<80;g++){
+      const h=hintFor(H,x);if(!h||!h.m)return null;
+      steps.push({sig:sig(H),h});if(!doAct(H,h.m))return null;
+      if(!h.again)break;
+    }
+  }
+  return{steps,id:G.id};
+}
+function solverHint(){
+  if(!SOLV[G.mode])return null;
+  const cur=sig(G);
+  if(PLAN&&PLAN.id===G.id){const i=PLAN.steps.findIndex(s=>s.sig===cur);if(i>=0)return PLAN.steps[i].h}
+  const pl=makePlan();if(!pl)return null;if(pl.lost)return pl;
+  PLAN=pl;return pl.steps.length?pl.steps[0].h:null;
+}
+let hinting=false;
+$('hintBtn').addEventListener('click',async()=>{
+  if(!G||G.over||hinting)return;clearHint();let m=null,text=null;
+  if(G.win&&SOLV[G.mode]){
+    hinting=true;if(G.mode==='spider'){tip('Thinking…',0);await new Promise(r=>setTimeout(r,40))}
+    const h=solverHint();hinting=false;
+    if(h&&h.lost){SND.blocked();tip('I can\'t find a way to win from here. Rewind goes back to the last point where this deal could still be won.',0,'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tX">Keep playing</button></div>');return}
+    if(h&&h.m&&(h.m.k!=='move'||h.m.cards)){m=h.m;text=h.text||(K.explain(G,m)+(h.extra||''))}
+  }
+  if(!m)m=K.bestMove(G);
   if(m){
     if(m.k==='draw'||m.k==='deal')hintSlot={p:'s'};
     else if(m.k==='pair'){[m.a,m.b].forEach(r=>{if(!r)return;const c=K.pyRefCard(G,r);if(c){hintIds.add(c.id);hintSrc.add(c.id)}})}
     else{m.cards.forEach(c=>{hintIds.add(c.id);hintSrc.add(c.id)});const dp=m.to.p==='c'?[]:K.pile(G,m.to);if(dp&&dp.length)hintIds.add(K.top(dp).id);else hintSlot=m.to}
     if(m.k==='draw'||m.k==='deal'){const st=G.stock[G.stock.length-1];if(st)hintIds.add(st.id)}
   }
-  SND.hint();tip(K.explain(G,m),5200);render();hintT=setTimeout(()=>{clearHint();render()},3200);
+  SND.hint();tip(text||K.explain(G,m),5200);render();hintT=setTimeout(()=>{clearHint();render()},3200);
 });
 $('finBtn').addEventListener('click',()=>{
   if(busy)return;busy=true;snap();
@@ -1533,7 +1602,7 @@ async function pump(){if(upBusy)return;upBusy=true;while(up.length){const r=up.s
 
 /* ---------- start ---------- */
 applyStyle();setSnd();drawHome();
-window.__sol={get G(){return G},get hist(){return hist},restart:g=>restart(g),staticCard,act:m=>{if(m.k==='draw'||m.k==='deal')doDraw();else if(m.k==='pair'){snap();K.pyRemove(G,m.a,m.b);after()}else doMove(m)}};
+window.__sol={solverHint:()=>solverHint(),rewind:()=>rewind(),get G(){return G},get hist(){return hist},restart:g=>restart(g),staticCard,act:m=>{if(m.k==='draw'||m.k==='deal')doDraw();else if(m.k==='pair'){snap();K.pyRemove(G,m.a,m.b);after()}else doMove(m)}};
 }
 </script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{}))</script>
