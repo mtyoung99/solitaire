@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="klondike" android:enabled="true" android:icon="@drawable/sc_klondike"
+        android:shortcutShortLabel="@string/klondike" android:shortcutLongLabel="@string/klondike">
+        <intent android:action="android.intent.action.VIEW" android:data="solitaire://klondike"
+            android:targetPackage="io.github.mtyoung99.solitaire"
+            android:targetClass="io.github.mtyoung99.solitaire.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="spider" android:enabled="true" android:icon="@drawable/sc_spider"
+        android:shortcutShortLabel="@string/spider" android:shortcutLongLabel="@string/spider">
+        <intent android:action="android.intent.action.VIEW" android:data="solitaire://spider"
+            android:targetPackage="io.github.mtyoung99.solitaire"
+            android:targetClass="io.github.mtyoung99.solitaire.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="freecell" android:enabled="true" android:icon="@drawable/sc_freecell"
+        android:shortcutShortLabel="@string/freecell" android:shortcutLongLabel="@string/freecell">
+        <intent android:action="android.intent.action.VIEW" android:data="solitaire://freecell"
+            android:targetPackage="io.github.mtyoung99.solitaire"
+            android:targetClass="io.github.mtyoung99.solitaire.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="pyramid" android:enabled="true" android:icon="@drawable/sc_pyramid"
+        android:shortcutShortLabel="@string/pyramid" android:shortcutLongLabel="@string/pyramid">
+        <intent android:action="android.intent.action.VIEW" android:data="solitaire://pyramid"
+            android:targetPackage="io.github.mtyoung99.solitaire"
+            android:targetClass="io.github.mtyoung99.solitaire.MainActivity" />
+    </shortcut>
+</shortcuts>

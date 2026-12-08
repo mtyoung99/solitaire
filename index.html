@@ -241,7 +241,10 @@ textarea.csv{width:100%;height:120px;font:13px/1.4 ui-monospace,monospace;border
 </section>
 
 <script>
-/* ===== Solitaire rules engine: Klondike, Spider, FreeCell, Pyramid ===== */
+/* ===== Shared card engine =====
+   Piles, legal moves, drawing, hints and dealing. Each game in games/<name>/rules.js adds its own
+   deal and any special rules to K. */
+var GAMES_UI={},SOLV={},WIN={},RATE={};
 const K=(()=>{
 /* seeded shuffle: the same seed always gives the same deal (used for winnable deals and restarts) */
 const rng=seed=>{let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}};
@@ -268,12 +271,6 @@ function pile(G,ref){
 }
 const same=(a,b)=>a&&b&&a.p===b.p&&(a.i===b.i);
 
-/* ---------- Klondike ---------- */
-function klondike(o){
-  const d=shuf(deck52()),G={mode:'klondike',draw:o.draw===3?3:1,t:[],f:[[],[],[],[]],stock:[],waste:[],moves:0,passes:0,idle:0};
-  for(let i=0;i<7;i++){G.t.push(d.splice(0,i+1));top(G.t[i]).u=true}
-  G.stock=d;return G;
-}
 function seqOK(G,cards){
   if(!cards.length||cards.some(c=>!c.u))return false;
   for(let k=1;k<cards.length;k++){
@@ -321,12 +318,12 @@ function move(G,m){
   cs.forEach(c=>c.u=true);
   const flipped=flipTop(G,m.from);
   G.moves++;G.idle=0;G.lastMv={from:m.from,to:m.to,id:cs[0].id};
-  let run=null;if(G.mode==='spider')run=spiderCheck(G,m.to.i);
-  if(G.mode==='freecell')autoSafe(G);
+  let run=null;if(G.mode==='spider')run=K.spiderCheck(G,m.to.i);
+  if(G.mode==='freecell')K.autoSafe(G);
   return{flipped,run};
 }
 function draw(G){
-  if(G.mode==='pyramid')return pyDraw(G);
+  if(G.mode==='pyramid')return K.pyDraw(G);
   if(!G.stock.length){
     if(!G.waste.length)return null;
     G.stock=G.waste.reverse().map(c=>(c.u=false,c));G.waste=[];G.passes++;G.idle++;G.moves++;return{recycled:true};
@@ -344,86 +341,13 @@ function finishStep(G){ // one card to foundation, lowest first
   return best?best.m:null;
 }
 
-/* ---------- Spider ---------- */
-function spider(o){
-  const suits=o.suits===1?[0]:o.suits===2?[0,1]:[0,1,2,3],d=[];let k=0;
-  while(d.length<104){for(const s of suits)for(let r=1;r<=13;r++)if(d.length<104)d.push({id:'c'+(k++),s,r,u:false})}
-  shuf(d);
-  const G={mode:'spider',suits:suits.length,t:[],f:[],stock:[],done:0,moves:0,idle:0};
-  for(let i=0;i<10;i++){G.t.push(d.splice(0,i<4?6:5));top(G.t[i]).u=true}
-  G.stock=d;return G;
-}
-function spiderCheck(G,i){
-  const t=G.t[i];if(t.length<13)return null;
-  const run=t.slice(-13);if(run[0].r!==13||!seqOK(G,run))return null;
-  t.splice(-13,13);G.f.push(run);G.done++;flipTop(G,{p:'t',i});return run;
-}
-function spiderDeal(G){
-  if(!G.stock.length)return{err:'The stock is empty'};
-  if(G.t.some(t=>!t.length))return{err:'Fill every empty column before dealing'};
-  const runs=[];for(let i=0;i<10;i++){const c=G.stock.pop();c.u=true;G.t[i].push(c)}
-  for(let i=0;i<10;i++){const r=spiderCheck(G,i);if(r)runs.push(r)}
-  G.moves++;return{dealt:true,runs};
-}
-
-/* ---------- FreeCell ---------- */
-function freecell(o){
-  const d=shuf(deck52()).map(c=>(c.u=true,c));
-  const G={mode:'freecell',t:[[],[],[],[],[],[],[],[]],cells:[null,null,null,null],f:[[],[],[],[]],moves:0,idle:0};
-  d.forEach((c,k)=>G.t[k%8].push(c));return G;
-}
-function autoSafe(G){ // move cards to foundations when nothing could ever need them
-  let moved=true;const out=[];
-  while(moved){
-    moved=false;
-    const fr=s=>G.f.find(f=>f.length&&f[0].s===s);const lvl=s=>{const f=fr(s);return f?f.length:0};
-    const srcs=[...G.t.map((t,i)=>({p:'t',i})),...G.cells.map((c,i)=>({p:'c',i}))];
-    for(const r of srcs){
-      const g=grab(G,r);if(!g||g.length!==1)continue;const c=g[0];
-      const opp=red(c)?[0,3]:[1,2],safe=c.r<=2||opp.every(s=>lvl(s)>=c.r-1);
-      if(!safe)continue;
-      for(let j=0;j<4;j++)if(canPlace(G,g,{p:'f',i:j})){const cs=removeCards(G,r,1);G.f[j].push(...cs);out.push(cs[0]);moved=true;break}
-      if(moved)break;
-    }
-  }
-  return out;
-}
-
-/* ---------- Pyramid ---------- */
-const PY_ROW=i=>{let r=0;while((r+1)*(r+2)/2<=i)r++;return r};
-const pyKids=i=>{const r=PY_ROW(i),c=i-r*(r+1)/2;if(r===6)return[];const b=(r+1)*(r+2)/2;return[b+c,b+c+1]};
-function pyramid(o){
-  const d=shuf(deck52()),G={mode:'pyramid',py:d.splice(0,28).map(c=>(c.u=true,c)),stock:d,waste:[],out:[],passes:0,maxPasses:o.recycles==null?2:o.recycles,moves:0,idle:0};
-  return G;
-}
-const pyFree=(G,i)=>!!G.py[i]&&pyKids(i).every(k=>!G.py[k]);
-const val=c=>c.r;
-function pyRefCard(G,ref){if(ref.p==='py')return pyFree(G,ref.i)?G.py[ref.i]:null;if(ref.p==='w')return top(G.waste)||null;return null}
-function pyCanPair(G,a,b){
-  const x=pyRefCard(G,a);if(!x)return false;
-  if(!b)return x.r===13;
-  if(same(a,b))return false;const y=pyRefCard(G,b);if(!y)return false;
-  if(a.p==='py'&&b.p==='py'&&(pyKids(a.i).includes(b.i)||pyKids(b.i).includes(a.i)))return false;
-  return x.r+y.r===13;
-}
-function pyRemove(G,a,b){
-  const take=r=>{if(r.p==='py'){const c=G.py[r.i];G.py[r.i]=null;return c}return G.waste.pop()};
-  const cs=[take(a)];if(b)cs.push(take(b));G.out.push(...cs);G.moves++;G.idle=0;return cs;
-}
-function pyDraw(G){
-  if(G.stock.length){const c=G.stock.pop();c.u=true;G.waste.push(c);G.moves++;return{drew:1}}
-  if(G.waste.length&&G.passes<G.maxPasses){G.stock=G.waste.reverse().map(c=>(c.u=false,c));G.waste=[];G.passes++;G.idle++;G.moves++;return{recycled:true}}
-  return null;
-}
-const pyCanDraw=G=>G.stock.length>0||(G.waste.length>0&&G.passes<G.maxPasses);
-
 /* ---------- hints: best next move with a plain-English reason ---------- */
 function allMoves(G){
   const out=[];
   if(G.mode==='pyramid'){
-    const refs=[];for(let i=0;i<28;i++)if(pyFree(G,i))refs.push({p:'py',i});if(G.waste.length)refs.push({p:'w'});
-    for(const a of refs){if(pyCanPair(G,a,null))out.push({k:'pair',a,b:null})}
-    for(let x=0;x<refs.length;x++)for(let y=x+1;y<refs.length;y++)if(pyCanPair(G,refs[x],refs[y]))out.push({k:'pair',a:refs[x],b:refs[y]});
+    const refs=[];for(let i=0;i<28;i++)if(K.pyFree(G,i))refs.push({p:'py',i});if(G.waste.length)refs.push({p:'w'});
+    for(const a of refs){if(K.pyCanPair(G,a,null))out.push({k:'pair',a,b:null})}
+    for(let x=0;x<refs.length;x++)for(let y=x+1;y<refs.length;y++)if(K.pyCanPair(G,refs[x],refs[y]))out.push({k:'pair',a:refs[x],b:refs[y]});
     return out;
   }
   const srcs=[];
@@ -470,7 +394,7 @@ function bestMove(G){
   if(best&&bs>(G.mode==='freecell'?-12:-10))return best;
   if(G.mode==='klondike'&&(G.stock.length||G.waste.length))return{k:'draw'};
   if(G.mode==='spider'&&G.stock.length&&!G.t.some(t=>!t.length))return{k:'deal'};
-  if(G.mode==='pyramid'&&pyCanDraw(G))return{k:'draw'};
+  if(G.mode==='pyramid'&&K.pyCanDraw(G))return{k:'draw'};
   if(best&&bs>-100){best.weak=true;return best}
   return null;
 }
@@ -478,7 +402,7 @@ function explain(G,m){
   if(!m)return G.mode==='klondike'?'No useful moves left. This deal looks stuck: undo some moves or start a new deal.':'No moves left. Undo some moves or start a new deal.';
   if(m.k==='draw')return G.mode==='pyramid'?(G.stock.length?'Nothing pairs up right now. Tap the stock to turn over a new card.':'Tap the stock to turn the waste pile back over.'):(G.stock.length?'Nothing useful to move on the table. Tap the stock to turn over '+(G.draw===3?'three cards':'a card')+'.':'The stock is empty. Tap it to turn the waste pile back over and go through it again.');
   if(m.k==='deal')return'No good moves on the table. Tap the stock to deal a new row of cards.';
-  if(m.k==='pair'){const a=pyRefCard(G,m.a);if(!m.b)return`Kings are worth 13 on their own. Tap the <b>${nm(a)}</b> to remove it.`;const b=pyRefCard(G,m.b);return`<b>${nm(a)}</b> and <b>${nm(b)}</b> add up to 13 (${a.r} + ${b.r}). Tap both to remove them.`}
+  if(m.k==='pair'){const a=K.pyRefCard(G,m.a);if(!m.b)return`Kings are worth 13 on their own. Tap the <b>${nm(a)}</b> to remove it.`;const b=K.pyRefCard(G,m.b);return`<b>${nm(a)}</b> and <b>${nm(b)}</b> add up to 13 (${a.r} + ${b.r}). Tap both to remove them.`}
   if(m.weak&&!m.wk){const x=explain(G,Object.assign({},m,{wk:1}));return'Nothing clearly helps right now, but you can: '+x.charAt(0).toLowerCase()+x.slice(1)}
   const c=m.cards[0],src=m.from.p==='t'?G.t[m.from.i]:null,under=src&&m.k0>0?src[m.k0-1]:null,reveals=under&&!under.u;
   const what=m.n>1?`the run from <b>${nm(c)}</b> down`:`the <b>${nm(c)}</b>`;
@@ -498,19 +422,66 @@ function stuck(G){ // no meaningful options at all
 
 function newGame(mode,o={}){
   const seed=o.seed!=null?o.seed>>>0:(Math.random()*4294967296)>>>0;R=rng(seed);
-  const G=mode==='klondike'?klondike(o):mode==='spider'?spider(o):mode==='freecell'?freecell(o):pyramid(o);
+  const G=K.DEAL[mode](o);
   R=Math.random;G.seed=seed;G.t0=0;return G}
 function cardsIn(G){
   const all=[];if(G.t)G.t.forEach(t=>all.push(...t));if(G.f)G.f.forEach(f=>all.push(...f));if(G.stock)all.push(...G.stock);if(G.waste)all.push(...G.waste);
   if(G.cells)G.cells.forEach(c=>c&&all.push(c));if(G.py)G.py.forEach(c=>c&&all.push(c));if(G.out)all.push(...G.out);return all;
 }
-return{rateMove,SUIT,RANK,red,nm,longName,top,pile,grab,canPlace,move,draw,won,canFinish,finishStep,spiderDeal,autoSafe,maxMove,seqOK,
-  pyFree,pyKids,pyCanPair,pyRemove,pyCanDraw,pyRefCard,PY_ROW,allMoves,bestMove,explain,stuck,newGame,cardsIn};
+return{rateMove,SUIT,RANK,red,nm,longName,top,pile,grab,canPlace,move,draw,won,canFinish,finishStep,maxMove,seqOK,allMoves,bestMove,explain,stuck,newGame,cardsIn,shuf,deck52,removeCards,flipTop,same,card,maxMove,DEAL:{}};
 })();
-if(typeof module!=='undefined')module.exports=K;
 
-const WIN={"klondike:1": "1,2,3,4,5,6,7,8,9,a,b,c,d,e,f,g,h,i,j,k,m,n,s,u,w,x,y,10,11,12,13,14,15,16,17,18,1a,1b,1c,1d,1f,1g,1i,1j,1k,1m,1n,1o,1q,1r,1s,1u,1w,1x,1y,1z,21,22,23,24,26,27,2a,2b,2c,2d,2f,2h,2j,2k,2l,2m,2n,2o,2p,2s,2u,2w,2x,2y,2z,30,31,32,33,34,37,38,39,3a,3b,3d,3e,3f,3g,3h,3i,3j,3m,3o,3p,3r,3s,3t,3v,3w,3x,3y,3z,40,41,43,45,48,49,4b,4c,4e,4f,4g,4h,4j,4k,4l,4m,4n,4o,4p,4q,4r,4s,4t,4u,4w,4y,4z,50,52,54,56,57,58,59,5a,5b,5c,5d,5e,5f,5g,5i,5j,5l,5m,5n,5p,5r,5s,5t,5u,5v,5w,5x,5y,60,61,62,63,64,65,66,67,68,69,6a,6c,6d,6e,6f,6g,6h,6j,6l,6m,6p,6q,6s,6v,6w,6x,6y,6z,70,71,74,75,76,78,79,7a,7c,7d,7e,7g,7h,7j,7k,7m,7n,7o,7p,7q,7r,7s,7t,7u,7v,7w,7z,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8e,8f,8g,8i,8j,8l,8m,8n,8o,8p,8q,8r,8s,8w,8y,8z,90,91,92,94,96,97,98,9a,9c,9e,9g,9h,9i,9j,9l,9m,9n,9o,9p,9q,9s,9t,9u,9w,9y,9z,a1,a2,a3,a4,a5,a7,a8,a9,aa,ab,ac,ad,ae,ah,aj,ak,al,am,ao,ar,as,at,au,aw,ax,ay,az,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,bb,bc,bd,be,bf,bg,bh,bj,bk,bl,bm,bp,bq,br,bs,bt,bu,bx,by,bz,c0,c1,c2,c3,c4,c5,c7,c8,c9,cb,cc,ce,cf,cg,ch,ci,cj,ck,cl,cm,co,cp,cr,cs,ct,cu,cv,cx,cy,d0,d1,d2,d4,d6,d7,d8,d9,da,db,dc,dd,df,dg,dh,di,dj,dl,dn,do,dp,dq,ds,dv,dw,dx,dz,e2,e3,e4,e6,e7,e8,e9,ea,eb,ee,ef,eg,eh,ei,ej,ek,el,em,en,eo,ep,er,es,et,eu,ev,ex,ey,ez,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fb,fc,fd,fe,ff,fg,fj,fk,fl,fm,fn,fp,fq,fr,fs,ft,fu,fy,g0,g1,g2,g3,g4,g5,g8,g9,gb,gd,gg,gh,gj,gk,gm,gn,go,gq,gr,gs,gt,gu,gv,gw,gx,gy,gz,h1,h2,h3,h4,h6,h7,h8,h9,ha,hb,hc,hd,he,hf,hg,hh,hj,hk,hm,hn,hp,hq,hr,hs,ht,hw,hx,hy,hz,i0,i2,i3,i4,i5,i6,i9,ia,ib,ic,id,ie,if,ig,ih,ii,ij,ik,im,in,io,ip,ir,is,iu,iv,iy,iz,j0,j2,j3,j5,j7,j8,j9,ja,jb,jc,jd,je,jf,jg,jh,jj,jl,jm,jn,jo,jp,jq,jt,ju,jv,jw,jx,jy,jz,k0,k1,k2,k3,k4,k5,k6,k7,k8,ka,kb,kc,kd,ke,kf,kh,ki,kj,kk,kl,kn,ko,kp,kq,kr,ks,kv,kx,ky,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,lb,lc,le,lf,lg,lh,li,lj,ll,lm,ln,lo,lp,lq,lr,lu,lv,lw,ly,lz,m0,m1,m2,m3,m4,m5,m6,m7,m9,ma,mb,mc,md,me,mg,mh,mi,mj,mk,ml,mm,mn,mo,mp,mq,ms,mt,mu,mv,mw,my,n0,n2,n3,n4,n5,n6,n7,n8,n9,nb,nc,nd,ne,nf,ng,nj,nk,nm,no,np,nq,nr,ns,nu,nv,nw,nx,ny,nz,o0,o1,o3,o5,o6,o7,o9,ob,oc,od,oe,of,og,oh,oj,ok,ol,om,on,oo,oq,ot,ov,ow,ox,oy,oz,p0,p1,p5,p6,p8,p9,pa,pc,pd,pe,pf,ph,pl,pm,pn,po,pp,pq,pr,ps,pu,pv,pw,px,py,pz,q0,q1,q2,q3,q4,q5,q6,q7,q8,qa,qb,qc,qd,qe,qf,qg,qi,qj,ql,qm,qn,qo,qp,qr,qs,qu,qw,qy,qz,r0,r1,r3,r4,r5,r6,r7,r8,r9,ra,rb,rc,rd,re,rg,rh,rj,rk,rl,rm,rn,ro,rp,rq,rr,rv,rx,ry,rz,s0,s1,s2,s3,s4,s5,s7,s8,s9,sa,sb,sc,sd,se,sf,sg,sh,si,sj,sk,sl,sm,sn,so,sp,sq,sr,ss,st,sv,sw,sx,sy,sz,t1,t2,t3,t5,t6,t8,t9,ta,tb,tf,tg,th,ti,tj,tk,tl,tn,tq,ts,tv,tw,tx,ty,u0,u1,u2,u3,u4,u5,u6,u7,u8,u9,ua,ub,ud,uf,uh,uj,uk,ul,um,un,uo,up,uq,ur,us,ut,uu,uv,uw,ux,uy,uz,v0,v1,v2,v3,v4,v5,v6,v7,v9,vb,vc,vd,ve,vh,vi,vj,vk,vl,vm,vo,vq,vr,vs,vt,vv,vw,vx,vy,vz,w0,w2,w3,w4,w5,w7,w8,wa,wb,wd,we,wf,wg,wh,wi,wj,wk,wl,wn,wp,wu,wv,ww,wy,x0,x2,x3,x4,x5,x6,x7,x8,xa,xb,xc,xd,xe,xf,xg,xh,xi,xj,xk,xm,xn,xq,xr,xs,xt,xu,xv,xx,xy,xz,y0,y1,y2,y4,y5,y6,y7,y8,yb,yf,yh,yi,yk,yl,ym,yn,yo,yp,yr,yt,yv,yx,yy,yz,z2,z3,z4,z5,z7,z8,z9,za,zd,ze,zf,zg,zh,zi,zk,zl,zn,zo,zq,zr,zt,zu,zv,zw,zx,zy,zz,100,101,104,107,108,109,10a,10b,10c,10d,10e,10f,10h,10i,10o,10p,10q,10r,10s,10t,10u,10w,10x,10y,10z,110,112,113,114,115,118,119,11a,11b,11c,11d,11e,11h,11j,11k,11l,11m,11n,11o,11p,11q,11r,11s,11t,11u,11w,11x,11y,11z,120,121,122,123,124,125,126,127,128,129,12a,12c,12e,12f,12g,12h,12i,12j,12k,12m,12o,12p,12q,12r,12t,12u,12v,12w,12y,12z,130,131,132,133,134,135,136,137,138,139,13a,13b,13e,13f,13g,13h,13i,13j,13k,13m,13n,13o,13p,13q,13s,13t,13u,13w,13x,13y,13z,140,141,142,143,145,146,147,148,149,14a,14b,14c,14f,14g,14j,14l,14m,14n,14o,14r,14s,14v,14w,14x,14y,14z,150,151,152,153,156,157,158,159,15a,15b,15c,15d,15e,15g,15h,15i,15j,15k,15l,15n,15o,15p,15q,15r,15s,15t,15u,15v,15x,15y,15z,160,162,163,165,166,167,168,169,16a,16c,16d,16e,16f,16g,16i,16k,16n,16o,16p,16q,16r,16s,16u,16w,16x,16z,171,174,175,176,177,178,179,17a,17b,17c,17d,17e,17f,17h,17i,17j,17m,17n,17o,17p,17q,17r,17u,17v,17w,17x,17y,180,182,183,184,185,186,187,188,189,18a,18c,18d,18e,18f,18g,18h,18i,18j,18k,18l,18m,18o,18p,18q,18r,18s,18t,18v,18x,18y,18z,190,192,193,194,196,197,198,19a,19b,19c,19e,19f,19i,19k,19l,19o,19p,19q,19r,19s,19u,19v,19w,19x,19z,1a0,1a1,1a2,1a3,1a4,1a5,1a6,1a8,1aa,1ab,1ac,1ad,1ae,1af,1ag,1ah,1ai,1ak,1al,1am,1an,1ap,1aq,1ar,1at,1au,1av,1aw,1ax,1ay,1az,1b0,1b1,1b2,1b3,1b4,1b5,1b7,1b9,1bb,1bc,1bd,1be,1bf,1bg,1bh,1bi,1bj,1bk,1bl,1bm,1bn,1bp,1bq,1br,1bs,1bt,1bu,1bw,1bx,1by,1c1,1c2,1c3,1c4,1c5,1c6,1c7,1c8,1c9,1cb,1cc,1cd,1ce,1cg,1ch,1ci,1cj,1cl,1cm,1cn,1co,1cp,1cq,1cr,1ct,1cu,1cv,1cx,1cy,1cz,1d2,1d3,1d5,1d6,1d7,1d9,1da,1dc,1dd,1de,1dg,1dh,1dj,1dm,1do,1dq,1ds,1dt,1du,1dv,1dx,1dy,1dz,1e0,1e1,1e3,1e4,1e6,1e8,1e9,1ea,1eb,1ec,1ed,1ee,1eg,1eh,1ei,1ej,1ek,1em,1en,1eo,1ep,1eq,1es,1et,1eu,1ev,1ew,1ey,1ez,1f0,1f1,1f3,1f7,1f8,1f9,1fa,1fb,1fc,1fd,1fe,1ff,1fg,1fh,1fi,1fj,1fk,1fm,1fn,1fo,1fq,1fr,1fs,1ft,1fu,1fv,1fw,1fx,1fy,1g0,1g2,1g3,1g4,1g5,1g6,1g7,1g8,1g9,1ga,1gd,1ge,1gg,1gh,1gi,1gj,1gl,1gm,1go,1gp,1gq,1gr,1gt,1gu,1gv,1gx,1gy,1h0,1h3,1h4,1h5,1h7,1h8,1h9,1ha,1hb,1hd", "klondike:3": "1,3,4,5,7,8,a,b,c,d,e,f,g,i,j,k,l,n,s,u,v,x,y,10,11,14,15,16,17,18,1a,1c,1d,1f,1i,1k,1m,1n,1o,1p,1q,1r,1s,1t,1u,1w,1x,1z,22,23,26,27,28,2b,2c,2d,2f,2h,2i,2j,2k,2l,2m,2n,2o,2q,2r,2s,2u,2w,2x,2z,30,31,32,33,34,35,37,38,39,3a,3b,3c,3d,3e,3f,3g,3h,3i,3j,3m,3o,3p,3r,3s,3t,3v,3w,3x,3y,3z,40,41,43,45,46,47,49,4b,4c,4f,4g,4h,4i,4k,4l,4m,4n,4o,4p,4q,4s,4t,4u,4v,4z,50,52,54,56,57,58,59,5a,5c,5d,5f,5g,5h,5i,5j,5k,5l,5m,5n,5p,5r,5u,5w,5x,5y,60,61,62,63,64,65,66,67,68,69,6b,6d,6e,6f,6g,6h,6j,6l,6m,6n,6p,6s,6t,6v,6w,6x,6y,6z,70,74,75,76,78,79,7a,7b,7c,7e,7g,7h,7i,7j,7k,7l,7m,7n,7p,7q,7r,7s,7t,7u,7v,7w,7z,80,81,82,83,84,85,86,87,88,89,8a,8c,8e,8f,8g,8i,8j,8l,8m,8n,8o,8p,8q,8r,8s,8t,8w,8y,8z,90,91,94,95,96,97,9a,9c,9e,9g,9h,9i,9j,9l,9n,9o,9p,9q,9s,9t,9u,9w,9y,9z,a1,a2,a3,a4,a5,a7,a8,a9,aa,ab,ac,ad,aj,ak,al,am,ao,ap,aq,ar,as,at,au,aw,ax,ay,az,b0,b1,b2,b3,b5,b6,b7,b8,b9,bb,bd,be,bf,bg,bh,bj,bk,bl,bm,bn,bp,bq,br,bs,bu,bx,bz,c0,c1,c2,c3,c4,c5,c7,c8,cb,cc,ce,cf,cg,ch,ci,ck,cl,cm,co,cp,cr,ct,cv,cy,d0,d1,d2,d3,d4,d7,d8,db,dc,dg,dh,di,dj,dl,dn,do,dp,dq,du,dv,dw,dx,e1,e2,e3,e4,e6,e7,e8,ea,eb,ee,ef,eg,eh,ei,ej,ek,el,em,en,eo,ep,er,es,et,eu,ev,ex,ey,ez,f0,f4,f5,f7,f8,f9,fb,fc,fd,fe,ff,fg,fj,fk,fl,fm,fn,fp,fq,fr,fs,ft,fw,fy,fz,g0,g1,g2,g3,g4,g5,g6,g9,gd,gg,gh,gi,gj,gk,gm,go,gr,gu,gv,gw,gx,gy,gz,h1,h2,h3,h4,h6,h8,h9,hb,hc,hd,he,hf,hh,hj,hk,hm,hn,hp,hq,hr,hs,ht,hw,hy,hz,i0,i3,i4,i5,i6,ib,ic,id,if,ig,ih,ii,ij,im,in,io,ip,ir,is,iu,iv,ix,iy,iz,j2,j5,j7,j8,jb,jc,jd,jf,jg,jh,jj,jl,jm,jn,jo,js,ju,jv,jw,jy,jz,k0,k1,k2,k3,k4,k5,k6,k7,k8,ka,kb,kc,kd,kg,kh,ki,kj,kk,kl,kp,kq,kr,ks,kv,kx,ky,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,lb,lc,le,lf,lh,li,lj,ll,lm,lo,lq,lu,lv,lw,lx,ly,lz,m0,m1,m3,m5,m6,m9,ma,mb,mc,md,me,mg,mh,mi,mj,mk,mm,mn,mo,mp,ms,mt,mu,mv,mw,n0,n2,n4,n5,n6,n7,n8,n9,nb,nc,ne,nf,nj,nk,nm,no,np,nq,nr,ns,nu,nv,nw,nx,nz,o0,o1,o2,o3,o4,o5,o6,o7,o9,ob,oc,od,of,og,oh,oj,ok,ol,om,on,oo,op,ot,ov,ox,oy,oz,p1,p5,p8,p9,pa,pc,pd,pe,pf,ph,pk,pn,po,pp,pq,pr,ps,pu,pv,px,py,pz,q1,q2,q3,q4,q5,q6,q7,q8,qa,qb,qc,qd,qf,qg,qi,qj,ql,qm,qo,qp,qr,qs,qt,qu,qv,qw,qy,qz,r0,r1,r2,r4,r5,r6,r7,r8,r9,rb,rc,re,rg,rh,rk,rl,rm,rn,ro,rp,rq,rr,rw,s0,s1,s2,s3,s4,s5,s6,s7,s8,sa,sc,sd,se,sf,sg,sh,si,sk,sl,sn,so,sp,sq,sr,ss,st,sv,sw,sx,sz,t1,t2,t3,t4,t5,t6,t9,ta,tb,te,tf,tg,th,ti,tj,tn,tq,tr,ts,tt,tv,tw,tx,ty,u0,u1,u3,u4,u5,u6,u7,u8,u9,ua,ub,uh,uj,uk,ul,um,uo,up,uq,ur,us,uu,uw,ux,uy,uz,v0,v1,v2,v3,v4,v5,v6,v7,vb,ve,vh,vi,vj,vk,vl,vm,vo,vq,vr,vs,vv,vw,vx,vy,vz,w0,w1,w2,w3,w4,w5,w7,w8,wa,wb,wd,we,wg,wh,wj,wk,wl,wn,wo,ws,wu,wv,ww,wx,wy,wz,x0,x3,x4,x5,x6,x7,x8,xa,xb,xc,xd,xe,xf,xg,xi,xk,xm,xn,xo,xq,xr,xs,xt,xv,xw,xx,xz,y0,y2,y4,y5,y6,y8,y9,yf,yg,yh,yk,yl,ym,yn,yo,yp,yr,yt,yx,yz,z2,z3,z5,z7,z8,z9,zb,zc,zd,ze,zf,zg,zh,zi,zl,zn,zo,zq,zr,zu,zw,zx,zy,zz,100,103,104,107,108,109,10a,10b,10c,10d,10e,10f,10g,10h,10i,10k,10l,10o,10p,10q,10r,10s,10t,10u,10w,10x,10y,10z,112,113,114,115,118,119,11a,11b,11c,11d,11h,11i,11j,11k,11l,11m,11n,11o,11p,11q,11r,11s,11t,11u,11x,11y,11z,120,121,122,123,125,126,127,128,129,12a,12c,12e,12f,12g,12h,12j,12k,12m,12n,12o,12r,12t,12u,12v,12y,12z,130,131,132,133,134,136,137,138,139,13a,13b,13e,13f,13g,13h,13i,13j,13k,13m,13n,13o,13p,13q,13s,13u,13w,13x,13y,13z,143,144,145,146,148,14a,14b,14c,14f,14j,14l,14m,14n,14o,14r,14s,14t,14u,14v,14w,14x,14y,150,152,153,154,156,157,158,15a,15b,15c,15d,15e,15h,15i,15j,15k,15n,15p,15q,15r,15s,15t,15u,15v,15x,15y,15z,162,165,166,167,169,16a,16b,16c,16d,16e,16g,16k,16l,16m,16n,16p,16q,16r,16u,16x,16z,171,176,179,17b,17c,17d,17e,17f,17h,17i,17m,17n,17o,17p,17q,17r,17s,17t,17u,17v,17w,17x,17y,180,182,183,184,185,187,188,189,18d,18e,18g,18h,18i,18j,18k,18m,18p,18q,18r,18s,18t,18v,18w,18x,18y,18z,190,192,193,194,196,197,19a,19e,19i,19j,19k,19l,19o,19p,19r,19u,19w,19x,19z,1a0,1a1,1a2,1a3,1a4,1a5,1a6,1a7,1a8,1ab,1ac,1ad,1ae,1af,1ah,1ai,1aj,1ak,1al,1am,1an,1ap,1at,1au,1av,1aw,1ax,1ay,1az,1b0,1b3,1b4,1b7,1b9,1bb,1bd,1be,1bf,1bg,1bh,1bi,1bj,1bk,1bl,1bm,1bn,1bp,1bq,1br,1bs,1bt,1bu,1bx,1by,1c0,1c1,1c2,1c4,1c5,1c6,1c7,1c8,1c9,1cb,1cd,1ce,1cf,1cg,1ch,1ci,1cl,1cm,1cn,1co,1cp,1cq,1ct,1cu,1cv,1cx,1cy,1d2,1d5,1d7,1d9,1da,1db,1dc,1dd,1de,1dg,1dh,1di,1dj,1dk,1dm,1dq,1ds,1du,1dv,1dz,1e1,1e3,1e4,1e5,1e6,1e8,1e9,1ea,1eb,1ec,1ed,1ee,1eg,1eh,1ei,1ej,1ek,1el,1em,1en,1eo,1ep,1es,1et,1eu,1ev,1ew,1ey,1f0,1f1,1f5,1f7,1f8,1f9,1fa,1fb,1fd,1fe,1ff,1fg,1fj,1fm,1fn,1fo,1fp,1fq,1fr,1fs,1ft,1fv,1fw,1fx,1fy,1g0,1g2,1g3,1g5,1g6,1g7,1g8,1g9,1ga,1gd,1ge,1gg,1gi,1gj,1gm,1gp,1gq,1gr,1gt,1gu,1gv,1gx,1gy,1h0,1h3,1h4,1h5,1h6,1h8,1h9,1ha,1hd,1he,1hf,1hi,1hk,1hl,1hn,1hp,1hq,1hr,1hs,1ht,1hv,1hy,1hz,1i0,1i2,1i3,1i5,1i6,1i7,1i8,1i9,1ic,1id,1if,1ig,1ij,1il,1in,1io,1ip,1iq,1it,1iu,1iv,1ix,1j2,1j3,1j4,1j5,1j6,1j8,1j9,1ja,1jc,1jd,1je,1jg,1jh,1ji,1jj,1jm,1jp,1js,1jt,1ju,1jv,1jy,1jz,1k1,1k5,1k6,1k7,1k8,1ka,1kb,1kc,1kd,1ke,1kh,1ki,1kj,1kl,1km,1kn,1ko,1kp,1kq,1kr,1ks,1kt,1kv,1kw,1kx,1ky,1kz,1l3,1l4,1l6,1l7,1l9,1la,1lb,1lc,1lf,1lg,1lh,1ll,1lm,1lo,1lr,1ls,1lt,1lu,1ly,1m0,1m1,1m2,1m3,1m4,1m5,1m6,1m7,1m9,1ma,1mb,1mc,1md,1me,1mf,1mg,1mh,1mi,1mj,1mk,1mn,1mo,1mq,1mr,1mt,1mu,1mv,1mw,1my,1mz,1n0,1n1,1n2,1n4,1n7,1n8,1na,1nb,1nc,1nd,1ne,1nf,1ng,1nh,1nj,1nl,1nm,1nn,1no", "spider:1": "1,2,3,4,5,9,a,c,e,f,g,h,i,j,k,l,m,n,o,q,r,s,t,u,v,w,x,y,z,10,13,14,15,16,17,19,1b,1c,1d,1e,1f,1h,1i,1j,1k,1l,1m,1o,1p,1q,1t,1u,1v,1w,1x,1y,20,21,23,24,26,27,28,29,2a,2b,2c,2d,2e,2f,2g,2i,2j,2k,2l,2m,2n,2o,2p,2q,2s,2t,2u,2v,2x,2y,31,32,33,34,35,37,38,39,3a,3b,3d,3e,3f,3g,3h,3i,3j,3k,3l,3m,3n,3o,3p,3r,3s,3t,3u,3v,3w,3x,3y,40,41,43,44,45,46,47,48,49,4a,4c,4d,4e,4f,4g,4h,4i,4j,4k,4l,4n,4o,4p,4s,4t,4u,4v,4w,4x,4y,50,51,52,53,54,56,57,58,59,5a,5b,5c,5d,5e,5f,5g,5h,5i,5j,5k,5l,5m,5n,5o,5q,5r,5u,5v,5w,5y,5z,60,61,62,63,64,65,66,67,68,69,6a,6b,6d,6e,6f,6g,6h,6i,6j,6k,6l,6n,6o,6p,6q,6r,6s,6t,6u,6v,6w,6x,6y,6z,70,71,72,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,7g,7h,7i,7j,7k,7l,7m,7n,7o,7p,7q,7r,7s,7t,7u,7w,7x,7y,7z,80,81,82,83,84,85,86,87,89,8a,8b,8c,8d,8e,8f,8h,8i,8k,8n,8o,8q,8t,8u,8v,8x,8y,8z,91,92,93,94,96,97,98,99,9a,9b,9c,9d,9e,9f,9g,9h,9j,9k,9l,9m,9p,9q,9r,9s,9t,9x,9y", "spider:2": "1,2,3,4,5,6,8,a,c,g,i,k,m,n,o,p,q,s,t,u,10,12,13,15,16,17,1b,1c,1f,1g,1i,1j,1l,1m,1n,1o,1q,1r,1v,1z,21,27,28,2b,2h,2i,2l,2m,2n,2o,2p,2q,2r,2u,2v,2w,2x,2y,30,31,32,33,34,35,37,3a,3b,3d,3e,3g,3h,3i,3k,3l,3n,3o,3p,3r,3t,3u,3v,3w,3y,3z,41,42,43,44,49,4a,4b,4e,4g,4h,4i,4j,4k,4m,4n,4p,4q,4r,4s,4t,4v,4w,4x,4y,4z,50,53,55,56,57,59,5a,5c,5d,5f,5i,5j,5k,5l,5m,5n,5p,5q,5r,5s,5t,5v,5z,60,61,62,63,65,66,67,68,69,6c,6d,6e,6g,6i,6k,6n,6o,6q,6r,6t,6u,6v,6x,6y,6z,70,71,72,75,77,79,7b,7c,7e,7f,7g,7i,7j,7o,7p,7q,7r,7s,7v,7w,7x,7y,80,81,82,85,86,87,88", "freecell:": "1,3,4,5,a,b,d,e,f,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,z,10,11,12,13,14,15,16,17,18,1b,1c,1d,1e,1f,1g,1h,1i,1j,1k,1l,1m,1n,1p,1q,1r,1t,1u,1v,1w,1x,1y,1z,20,22,23,24,25,26,27,28,29,2a,2b,2c,2e,2f,2g,2h,2i,2j,2k,2l,2m,2n,2o,2p,2q,2r,2s,2t,2u,2v,2w,2x,2y,2z,30,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,3g,3i,3j,3l,3m,3n,3o,3p,3q,3r,3s,3t,3u,3v,3w,3x,3z,40,41,42,43,44,45,46,47,48,4a,4b,4d,4e,4f,4g,4k,4l,4m,4n,4o,4p,4q,4r,4s,4t,4u,4v,4w,4x,4y,4z,51,53,54,55,56,57,58,5c,5d,5e,5f,5i,5j,5k,5l,5m,5n,5o,5p,5q,5r,5s,5t,5u,5w,5x,5y,5z,60,62,63,64,65,66,67,69,6a,6b,6c,6d,6e,6f,6g,6h,6i,6j,6k,6l,6m,6n,6o,6p,6q,6s,6t,6u,6v,6w,6x,6y,6z,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7g,7i,7j,7k,7l,7m,7n,7o,7p,7q,7r,7s,7t,7u,7v,7w,7x,7y,7z,80,81,82,83,84,85,86,88,89,8a,8b,8c,8d,8e,8f,8h,8i,8j,8k,8l,8m,8n,8o,8p,8q,8r,8t,8u,8v,8w,8x,8y,8z,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,9g,9h,9i,9j,9k,9l,9m,9n,9o,9p,9q,9r,9s,9t,9u,9v,9w,9x,9y,9z,a0,a1,a2,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,ag,ah,ai,aj,ak,al,am,an,ao,ap,aq,ar,as,at,au,av,aw,ax,ay,az,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bq,br,bs,bt,bu,bv,bw,bx,by,bz,c0,c1,c2,c4,c5,c6,c7,c8,ca,cb,cc,ce,cf,cg,ch,ci,cj,ck,cl,cm,cn,co,cp,cq,cr,cs,ct,cu,cv,cw,cy,cz,d1,d2,d3,d4,d5,d6,d7,d8,da,db,dc,dd,de,df,dg,dh,di,dj,dk,dl,dm,dn,do,dp,dq,dr,ds,dt,du,dv,dw,dx,dy,dz,e0,e1,e2,e3,e4,e5,e6,e8,e9,ea,eb,ec,ed,ee,ef,eg,eh,ei,ej,ek,el,em,en,eo,ep,er,es,eu,ev,ew,ex,ey,ez,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fb,fc,fd,ff,fg,fh,fi,fj,fk,fl,fm,fn,fo,fp,fq,fr,fs,ft,fv,fw,fx,fy,fz,g0,g1,g2,g3,g4,g5,g6,g7,g9,ga,gb,gd,ge,gf,gg,gh,gi,gj,gk,gl,gm,gn,go,gp,gq,gr,gs,gt,gu,gv,gw,gx,gy,gz,h0,h1,h2,h3,h4,h5,h6,h7,h8,h9,ha,hb,hc,hd,he,hf,hg,hh,hi,hj,hk,hl,hm,hn,ho,hp,hq,hr,hs,ht,hu,hv,hw,hx,hy,hz,i0,i1,i2,i3,i4,i6,i7,i8,i9,ia,ic,id,ie,if,ig,ih,ii,ij,ik,il,im,in,io,ip,iq,ir,is,it,iu,iv,iw,ix,iy,iz,j0,j1,j2,j3,j5,j6,j7,j9,ja,jb,jc,jd,je,jf,jg,ji,jj,jk,jm,jn,jo,jp,jq,jr,jt,ju,jv,jw,jx,jy,jz,k0,k1,k3,k4,k5,k6,k7,k8,k9,ka,kb,kc,kd,ke,kf,kg,kh,ki,kj,kk,kl,km,kn,ko,kp,kq,kr,ks,ku,kw,kx,ky,kz,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,la,lb,lc,ld,lf,lg,lh,li,lj,lk,ll,lm,ln,lo,lp,lq,lr,ls,lt,lu,lv,lw,lx,ly,lz,m0,m1,m2,m3,m4,m5,m6,m7,m8,m9,ma,mb,mc,md,me,mf,mg,mh,mi,mj,mk,mm,mn,mo,mp,mq,ms,mu,mv,mw,mx,my,mz,n0,n1,n2,n4,n6,n7,n9,na,nb,nc,ne,nf,nh,ni,nj,nk,nl,nm,nn,no,np,nq,nr,ns,nt,nu,nv,nw,nx,ny,nz,o0,o1,o2,o3,o4,o5,o6,o8,o9,ob,oc,od,oe,of,og,oh,oi,ok,ol,om,on,oo,op,oq,or,os,ot,ou,ov,ow,ox,oy,p0,p1,p2,p3,p5,p6,p7,p8,pa,pb,pc,pd,pe,pf,pg,ph,pj,pk,pl,pm,pn,po,pp,pq,pr,ps,pt,pu,pv,pw,py,pz,q0,q1,q2,q3,q4,q5,q6,q7,q8,q9,qa,qb,qc,qd,qe,qi,qk,qm,qn,qo,qp,qq,qr,qs,qu,qx,qy,qz,r0,r1,r3,r4,r5,r6,r7,r8,r9,ra,rb,rc,rd,re,rf,rg,rh,ri,rj,rk,rl,rm,rn,rp,rr,rs,rt,ru,rv,rw,rx,ry,rz,s0,s1,s2,s3,s4,s5,s6,s7,s9,sa,sb,sc,sd,se,sf,sh,si,sj,sk,sl,sm,sn,so,sp,sq,sr,ss,st,su,sw,sx,sy,sz,t0,t1,t2,t3,t5,t6,t7,t9,ta,tb,tc,td,te,tf,th,ti,tj,tk,tl,tm,tn,to,tp,tq,tr,ts,tu,tv,tw,tx,ty,tz,u1,u2,u3,u4,u5,u6,u7,u8,u9,ua,ub,uc,ud,ue,ug,uh,ui,uk,ul,um,un,uo,up", "pyramid:2": "3,7,8,c,d,e,f,g,k,l,o,r,s,t,x,y,z,10,11,13,15,16,17,1b,1c,1f,1g,1h,1i,1j,1k,1l,1n,1p,1q,1s,1v,1w,1x,1y,1z,20,21,22,24,25,27,29,2a,2b,2c,2e,2f,2j,2l,2m,2q,2s,2t,2u,2v,2w,2y,30,32,36,38,39,3h,3l,3m,3n,3o,3q,3r,3u,3v,3w,3x,3y,3z,40,41,43,44,45,46,47,48,4a,4b,4c,4g,4h,4i,4k,4o,4p,4q,4r,4s,4u,4w,4x,4z,50,55,57,59,5b,5e,5f,5g,5h,5i,5j,5k,5l,5n,5s,5t,5u,5x,5y,60,61,62,63,65,66,6b,6c,6d,6e,6g,6i,6l,6q,6r,6s,6t,6u,6w,6x,6z,71,73,74,75,76,77,79,7a,7b,7d,7e,7f,7g,7i,7j,7k,7l,7n,7o,7p,7q,7t,7u,7v,7w,7y,7z,81,82,83,84,85,88,8a,8b,8d,8f,8g,8h,8i,8j,8l,8p,8u,8v,8w,8x,90,93,95,96,97,98,9a,9b,9c,9d,9f,9g,9h,9i,9j,9k,9l,9m,9n,9o,9p,9s,9t,9u,9v,9x,9z,a0,a1,a2,a3,a5,a8,aa,ad,ae,af,ah,ai,ak,an,ao,ap,aq,at,au,av,ax,ay,az,b1,b2,b4,b5,b7,b9,ba,bb,bd,bf,bg,bj,bl,bn,bo,bp,bq,bs,bt,bu,bv,bw,bx,by,c0,c4,c5,c6,c8,cc,cd,cg,ch,cj,ck,cl,cq,cr,cs,cv,cy,cz,d0,d3,d5,d7,d9,db,dc,de,dg,dh,di,dj,dm,dp,dq,dr,dt,dy,dz,e0,e1,e3,e4,e5,e6,e7,e9,ea,ed,ee,ei,el,eo,es,ev,ew,ez,f0,f1,f4,f5,f8,f9,fb,fc,fd,fe,ff,fg,fl,fp,fq,fr,ft,fv,fw,fx,fy,fz,g0,g1,g2,g3,g6,gb,gc,gg,gj,gk,gl,gm,go,gq,gt,gv,gw,gy,h0,h2,h3,h4,h6,h8,h9,ha,hb,hc,he,hg,hi,hl,hn,ho,hp,hq,hr,hu,hv,hw,hy,i2,i3,i6,i7,i8,i9,ib,id,ie,if,ig,ih,ii,ij,ik,il,im,io,ip,is,it,iy,j1,j2,j6,j8,ja,jd,jf,jg,jh,jj,jo,jp,jq,jr,js,jt,ju,jv,jx,k1,k2,k4,k5,k6,k7,k8,k9,ka,kb,kc,kd,ke,kf,kg,kh,kk,kl,km,kn,ko,kp,kq,kt,kv,kw,kx,ky,l1,l3,l4,l6,l7,la,lb,lc,lg,li,ll,lm,ln,lo,lq,lr,ls,lt,lv,lw,m1,m2,m3,m5,m9,ma,mc,md,mf,mh,mj,ml,mm,mn,mo,mp,ms,mu,mz,n0,n2,n3,n4,n7,n8,na,nb,nc,nd,ne,nf,ng,nh,ni,nl,nm,nn,no,np,nq,nr,ns,nt,nu,nv,nw,nx,ny,o0,o1,o2,o4,o5,o6,o8,o9,oa,oc,od,of,og,oh,oi,oj,ol,om,on,oo,oq,ot,ov,ow,oy,oz,p1,p2,p3,p4,p5,p6,p7,pa,pb,pc,pd,pf,pj,pk,pm,pn,pp,pq,pr,ps,pt,pu,pv,pw,pz,q3,q4,q5,q6,q8,q9,qa,qd,qe,qh,qi,qk,qm,qn,qo,qp,qr,qs,qt,qu,qw,qx,qz,r0,r1,r5,r6,r7", "pyramid:0": "1q,2s,3n,3x,4o,4s,55,60,65,6s,6w,7u,98,af,ak,b4,cs,cv,d0,d3,d9,dj,dm,dv,e3,ea,fp,hv,ip,l1,lb,m1,m9,ma,n4,nv,rf,s5,vb,w9,10t,12i,12k,135,148,14f,14t,16h,16r,177,18h,1a7,1ae,1ak,1bz,1ch,1ck,1eq,1fa,1il,1iw,1ji,1jo,1k4,1li,1ll,1ls,1m5,1o9,1oa,1oc,1ok,1ou,1pf,1pl,1pq,1pt,1pz,1qy,1rb,1s6,1sc,1t9,1tn,1ul,1uv,1v7,1vs,1vv,1w2,1wr,1xb,1xt,1yd,1yx,1za,1zh,21g,228,229,22t,23b,23k,23v,23x,254,25y,264,266,26g,27x,28e,29c,29g,2a9,2b6,2bv,2ch,2do,2dx,2e9,2ef,2ex,2fd,2fu,2h8,2jl,2k1,2k5,2m6,2mi,2mn,2n4,2na,2ow,2p2,2pf,2qb,2qy,2r9,2rq,2s0,2sc,2se,2ss,2td,2u2,2uc,2ug,2uj,2uv,2xd,2xs,2y4,2yn,2z4,302,30a,30c,31a,31v,324,328,32n,32w,33b,33u,34e,350,352,35r,360,37m,38d,38n,38v,3ah,3bg,3dn,3e5,3fm,3h0,3h3,3ha,3ik,3j0,3j9,3l6,3na,3nv,3o3,3pb,3py,3qj,3r1,3rx,3sg,3su,3uj"};const RATE={"klondike:1":{"1":100,"2":0,"3":38,"4":63,"5":88,"6":0,"7":100,"8":13,"9":100,"10":100,"11":75,"12":100,"13":63,"14":100,"15":75,"16":100,"17":100,"18":0,"19":0,"20":100,"22":100,"23":75,"28":38,"30":100,"32":13,"33":100,"34":100,"36":100,"37":100,"38":0,"39":0,"40":100,"41":0,"42":25,"43":88,"44":100,"46":100,"47":100,"48":50,"49":100,"51":0,"52":50,"54":88,"55":100,"56":100,"58":0,"59":100,"60":100,"62":63,"63":100,"64":88,"66":75,"68":38,"69":0,"70":100,"71":100,"73":0,"74":100,"75":88,"76":100,"78":100,"79":0,"82":0,"83":50,"84":100,"85":100,"87":0,"89":0,"91":100,"92":100,"93":25,"94":100,"95":100,"96":100,"97":38,"100":88,"102":100,"104":100,"105":38,"106":13,"107":100,"108":0,"109":13,"110":63,"111":88,"112":100,"115":100,"116":100,"117":100,"118":100,"119":50,"121":100,"122":100,"123":63,"124":50,"125":88,"126":88,"127":0,"130":100,"132":63,"133":100,"135":100,"136":100,"137":13,"139":0,"140":75,"141":100,"142":100,"143":0,"144":13,"145":100,"147":100,"149":88,"152":0,"153":0,"155":88,"156":0,"158":75,"159":100,"160":100,"161":100,"163":88,"164":100,"165":100,"166":0,"167":88,"168":88,"169":13,"170":88,"171":13,"172":75,"173":88,"174":100,"176":13,"178":13,"179":100,"180":100,"182":13,"184":63,"186":25,"187":0,"188":100,"189":88,"190":100,"191":0,"192":100,"193":0,"194":100,"195":100,"196":100,"198":100,"199":50,"201":0,"202":100,"203":100,"205":63,"207":88,"208":100,"209":38,"210":25,"211":100,"212":0,"213":100,"214":100,"216":100,"217":100,"218":100,"219":25,"220":25,"221":50,"222":25,"223":88,"224":25,"225":0,"226":25,"228":100,"229":100,"230":100,"231":100,"232":100,"233":100,"235":100,"237":0,"238":50,"241":50,"242":100,"244":100,"247":100,"248":100,"249":88,"250":0,"251":88,"252":0,"253":0,"256":88,"257":13,"258":100,"260":63,"261":100,"262":13,"264":100,"265":0,"266":100,"268":88,"269":38,"271":88,"272":100,"274":100,"275":88,"276":63,"277":0,"278":38,"279":100,"280":38,"281":100,"282":0,"283":100,"284":50,"287":100,"288":100,"289":38,"290":13,"291":0,"292":100,"293":100,"294":13,"295":63,"296":0,"297":100,"298":100,"299":100,"300":100,"302":75,"303":75,"304":100,"306":100,"307":100,"309":13,"310":100,"311":50,"312":0,"313":0,"314":88,"315":75,"316":100,"320":100,"322":75,"323":0,"324":13,"325":100,"326":38,"328":25,"330":0,"331":38,"332":88,"334":25,"336":63,"338":0,"340":88,"341":13,"342":88,"343":63,"345":100,"346":100,"347":100,"348":100,"349":75,"350":100,"352":100,"353":100,"354":63,"356":75,"358":100,"359":0,"361":100,"362":100,"363":100,"364":0,"365":100,"367":100,"368":88,"369":38,"370":25,"371":100,"372":100,"373":100,"374":63,"377":13,"379":100,"380":0,"381":13,"382":100,"384":100,"387":100,"388":100,"389":100,"390":13,"392":100,"393":100,"394":13},"klondike:3":{"1":38,"3":25,"4":13,"5":0,"7":0,"8":63,"10":0,"11":0,"12":38,"13":13,"14":75,"15":38,"16":25,"18":38,"19":0,"20":25,"21":0,"23":50,"28":75,"30":0,"31":0,"33":38,"34":0,"36":38,"37":0,"40":88,"41":0,"42":75,"43":50,"44":38,"46":38,"48":88,"49":75,"51":0,"54":25,"56":25,"58":0,"59":75,"60":25,"61":0,"62":88,"63":75,"64":63,"65":13,"66":38,"68":88,"69":0,"71":13,"74":13,"75":75,"78":13,"79":0,"80":0,"83":0,"84":75,"85":50,"87":38,"89":13,"90":13,"91":75,"92":0,"93":63,"94":13,"95":88,"96":63,"98":13,"99":13,"100":25,"102":0,"104":13,"105":0,"107":63,"108":75,"109":25,"110":50,"111":13,"112":25,"113":50,"115":13,"116":100,"117":63,"118":88,"119":38,"120":0,"121":75,"122":25,"123":88,"124":0,"125":75,"126":50,"127":0,"130":100,"132":0,"133":25,"135":0,"136":13,"137":0,"139":0,"140":0,"141":100,"142":88,"143":0,"144":0,"145":63,"147":75,"149":0,"150":0,"151":25,"153":13,"155":0,"156":13,"159":25,"160":88,"161":25,"162":13,"164":25,"165":38,"166":0,"167":0,"168":0,"169":13,"170":0,"172":13,"173":0,"174":0,"175":0,"179":75,"180":50,"182":38,"184":25,"186":13,"187":0,"188":88,"189":100,"190":25,"192":0,"193":0,"195":0,"196":13,"197":75,"198":0,"199":0,"200":0,"201":25,"202":13,"203":25,"205":0,"207":63,"210":0,"212":0,"213":88,"214":100,"216":63,"217":63,"218":63,"219":13,"220":50,"221":88,"222":25,"223":38,"224":25,"225":0,"227":0,"229":75,"230":13,"231":25,"232":38,"233":13,"235":88,"237":13,"238":38,"239":0,"241":0,"244":0,"245":13,"247":75,"248":100,"249":100,"250":0,"251":0,"252":0,"256":63,"257":25,"258":25,"260":38,"261":88,"262":13,"263":0,"264":88,"266":38,"268":38,"269":0,"270":13,"271":13,"272":100,"273":0,"274":38,"275":75,"277":0,"278":38,"279":38,"280":50,"281":25,"282":75,"283":38,"284":38,"287":25,"288":63,"289":13,"290":38,"291":0,"292":0,"293":13,"294":25,"295":38,"296":0,"297":25,"298":13,"300":100,"302":25,"303":50,"304":100,"306":88,"307":25,"309":13,"310":0,"311":0,"312":75,"313":25,"314":0,"315":75,"316":88,"317":0,"320":63,"322":25,"323":0,"324":0,"325":88,"328":25,"329":0,"330":63,"331":0,"334":0,"336":38,"338":0,"340":88,"341":0,"342":63,"343":25,"345":0,"347":38,"348":38,"349":13,"350":0,"352":75,"353":38,"354":0,"356":0,"358":100,"359":88,"361":88,"362":0,"363":38,"364":0,"365":100,"367":13,"368":13,"369":0,"370":50,"371":25,"372":38,"373":25,"379":75,"380":0,"381":0,"382":63,"384":100,"385":13,"386":13,"387":38,"388":63,"389":75,"390":13,"392":50,"393":13,"394":25,"395":0,"396":0,"397":0,"398":13,"399":0,"401":25,"402":0,"403":0,"404":75,"405":25,"407":0,"409":13,"410":50,"411":0,"412":13,"413":25,"415":0,"416":0,"417":63,"418":38,"419":25,"421":0,"422":0,"423":75,"424":88,"426":25,"429":100,"431":100,"432":0,"433":63,"434":88,"435":25,"436":50,"437":0,"439":0,"440":50,"443":0,"444":100,"446":0,"447":63,"448":63,"449":0,"450":25,"452":88,"453":50,"454":25,"456":0,"457":0,"459":88,"461":100,"463":38,"466":0,"468":13,"469":25,"470":25,"471":0,"472":38,"475":75,"476":0,"479":75,"480":25,"484":88,"485":75,"486":25,"487":50,"489":13,"491":25,"492":50,"493":13,"494":63,"498":100,"499":100,"500":75,"501":38,"505":0,"506":63,"507":88,"508":50,"510":0,"511":50,"512":0,"514":13,"515":25,"518":0,"519":75,"520":0,"521":88,"522":13,"523":88,"524":38,"525":25,"526":50,"527":0,"528":63,"529":0,"531":13,"532":25,"533":63,"534":0,"535":0,"537":13,"538":38,"539":0,"540":50,"544":50,"545":13,"547":100,"548":0,"549":13,"551":0,"552":63,"553":0,"554":38,"555":0,"556":75,"559":25,"560":50,"561":0,"562":0,"563":38,"565":63,"566":13,"567":0,"568":0,"569":0,"572":25,"574":100,"575":0,"576":75,"577":25,"578":63,"579":38,"580":13,"581":25,"582":25,"585":0,"589":0,"592":25,"593":25,"594":0,"595":75,"596":50,"598":13,"600":0,"603":0,"606":50,"607":25,"608":75,"609":38,"610":63,"611":63,"613":13,"614":0,"615":0,"616":0,"618":50,"620":13,"621":25,"623":88,"624":13,"625":25,"626":13,"627":13,"629":0},"pyramid:2":{"3":13,"7":100,"8":100,"12":100,"13":100,"14":100,"15":100,"16":100,"20":100,"21":75,"24":0,"27":100,"28":100,"29":100,"33":100,"34":100,"35":100,"36":100,"37":100,"39":0,"41":100,"42":100,"43":100,"47":100,"48":100,"51":100,"52":100,"53":100,"54":100,"55":100,"56":100,"57":100,"59":0,"61":100,"62":100,"64":100,"67":100,"68":100,"69":88,"70":100,"71":0,"72":100,"73":100,"74":100,"76":100,"77":13,"79":100,"81":0,"82":100,"83":100,"84":100,"86":100,"87":100,"91":100,"93":100,"94":100,"98":100,"100":100,"101":100,"102":100,"103":100,"104":100,"106":100,"108":100,"110":100,"114":0,"116":100,"117":100,"125":100,"129":0,"130":100,"131":100,"132":100,"134":13,"135":100,"138":100,"139":100,"140":100,"141":100,"142":100,"143":100,"144":100,"145":100,"147":100,"148":38,"149":0,"150":100,"151":100,"152":100,"154":100,"155":75,"156":100,"160":100,"161":100,"162":100,"164":100,"168":100,"169":100,"170":0,"171":100,"172":100,"174":13,"176":0,"177":100,"179":13,"180":0,"185":100,"187":100,"189":100,"191":100,"194":100,"195":100,"196":100,"197":100,"198":100,"199":100,"200":100,"201":100,"203":100,"208":100,"209":100,"210":100,"213":100,"214":0,"216":100,"217":100,"218":0,"219":100,"221":100,"222":100,"227":50,"228":100,"229":100,"230":13,"232":100,"234":100,"237":100,"242":100,"243":88,"244":100,"245":100,"246":100,"248":100,"249":100,"251":100,"253":100,"255":13,"256":100,"257":100,"258":100,"259":100,"261":100,"262":100,"263":100,"265":100,"266":100,"267":100,"268":0,"270":100,"271":100,"272":100,"273":100,"275":100,"276":88,"277":100,"278":100,"281":0,"282":100,"283":0,"284":100,"286":88,"287":100,"289":88,"290":100,"291":100,"292":100,"293":100,"296":100,"298":100,"299":100,"301":100,"303":100,"304":100,"305":0,"306":100,"307":100,"309":0,"313":100,"318":100,"319":25,"320":100,"321":100,"324":100,"327":100,"329":13,"330":100,"331":100,"332":100,"334":100,"335":100,"336":100,"337":100,"339":100,"340":100,"341":100,"342":100,"343":88,"344":100,"345":100,"346":0,"347":100,"348":100,"349":100,"352":100,"353":100,"354":0,"355":100,"357":100,"359":63,"360":100,"361":100,"362":100,"363":100,"365":100,"368":100,"370":100,"373":100,"374":0,"375":100,"377":100,"378":100,"380":100,"383":100,"384":100,"385":0,"386":100,"389":0,"390":100,"391":100,"393":100,"394":100,"395":0,"397":100,"398":100,"400":100,"401":0,"403":100,"405":100,"406":100,"407":13,"409":0,"411":100,"412":100,"415":0,"417":100,"419":100,"420":0,"421":100,"422":100,"424":100,"425":100,"426":100,"427":50,"428":100,"429":0,"430":100,"432":0,"436":100,"437":100,"438":100,"440":75,"444":100,"445":100,"448":100,"449":100,"451":100,"452":100,"453":100,"458":88,"459":100,"460":100,"463":100,"466":100,"467":100,"468":100,"471":100,"473":100,"475":100,"477":100,"479":100,"480":100,"482":100,"484":100,"485":75,"486":0,"487":88,"490":0,"493":100,"494":0,"495":100,"497":100,"502":0,"503":100,"504":100,"505":100,"507":100,"508":100,"509":13,"510":100,"511":100,"513":100,"514":100,"517":100,"518":100,"522":100,"525":100,"528":100,"532":100,"535":100,"536":50,"539":100,"540":100,"541":38,"544":100,"545":100,"548":100,"549":100,"551":0,"552":100,"553":100,"554":100,"555":100,"556":0,"561":100,"565":100,"566":0,"567":100,"569":100,"571":100,"572":100,"573":100,"574":100,"575":0,"576":100,"577":100,"578":100,"579":0,"582":100,"587":100,"588":100,"592":25,"595":0,"596":100,"597":100,"598":13,"600":100,"602":100,"605":100,"607":100,"608":100,"610":100,"612":100,"614":100,"615":100,"616":100,"618":100,"620":100,"621":100,"622":100,"623":100,"624":100,"626":100,"628":100,"630":100,"633":100,"635":100,"636":100,"637":100,"638":100,"639":100,"642":100,"643":100,"644":88,"646":100,"650":100,"651":13,"654":0,"655":100,"656":100,"657":100,"659":100,"661":63,"662":100,"663":100,"664":0,"665":100,"666":100,"667":100,"668":63,"669":100,"670":100,"672":100,"673":100,"676":100,"677":100,"682":100,"685":100,"686":100,"690":100,"692":100,"694":100,"697":100,"699":100,"700":100,"701":100,"703":100,"708":100,"709":100,"710":100,"711":100,"712":100,"713":100,"714":13,"715":100,"717":100,"721":100,"722":100,"724":25,"725":100,"726":100,"727":100,"728":100,"729":100,"730":0,"731":100,"732":100,"733":100,"734":100,"735":100,"736":100,"737":88,"740":100,"741":0,"742":100,"743":100,"744":100,"745":100,"746":100,"749":0,"751":0,"752":100,"753":100,"754":100,"757":100,"759":0,"760":100,"762":100,"763":100,"766":100,"767":100,"768":25,"772":100,"774":100,"777":100,"778":75,"779":0,"780":100,"782":100,"783":13,"784":100,"785":100,"787":100,"788":100,"793":100,"794":0,"795":100,"797":100,"801":100,"802":100,"804":50,"805":0,"807":100,"809":100,"811":100,"813":100,"814":100,"815":100,"816":100,"817":0,"820":100,"822":100,"827":100,"828":100,"830":100,"831":100,"832":100,"835":100,"836":100,"838":75,"839":100,"840":100,"841":100,"842":100,"843":75,"844":100,"845":100,"846":100,"849":13,"850":100,"851":100,"852":100,"853":100,"854":100,"855":100,"856":100,"857":100,"858":100,"859":100,"860":100,"861":100,"862":0,"864":100,"865":100,"866":100,"868":100,"869":0,"870":100,"872":100,"873":100,"874":88,"876":100,"877":100,"879":100,"880":100,"881":100,"882":100,"883":100,"885":100,"886":100,"887":100,"888":100,"890":100,"893":100,"895":100,"896":100,"898":100,"899":100,"901":100,"902":100,"903":0,"904":100,"905":100,"906":100,"907":100,"910":100,"911":100,"912":0,"913":0,"915":100,"919":100,"920":100,"922":100,"923":100,"925":100,"926":0,"927":0,"928":88,"929":100,"930":25,"931":0,"932":100,"935":100,"939":100,"940":100,"941":100,"942":100,"944":100,"945":100,"946":100,"949":100,"950":100,"953":100,"954":0,"956":100,"958":100,"959":100,"960":100,"961":100,"963":38,"964":100,"965":100,"966":100,"968":100,"969":100,"971":88,"972":100,"973":0,"977":100,"978":100,"979":100},"pyramid:0":{"62":100,"100":50,"131":25,"141":0,"168":0,"172":0,"185":0,"216":0,"221":0,"244":88,"248":0,"282":0,"332":63,"375":13,"380":13,"400":100,"460":0,"463":0,"468":0,"471":63,"477":0,"487":0,"490":0,"499":0,"507":38,"514":0,"565":0,"643":88,"673":0,"757":0,"767":88,"793":0,"801":100,"802":0,"832":0,"859":0,"987":0,"1013":0,"1127":0,"1161":13,"1325":0,"1386":100,"1388":0,"1409":0,"1448":50,"1455":0,"1469":0,"1529":0,"1539":0,"1555":0,"1601":0,"1663":25,"1670":0,"1676":0,"1727":0,"1745":13,"1748":0,"1826":0,"1846":0,"1965":0,"1976":50,"1998":100,"2004":13,"2020":0,"2070":0,"2073":0,"2080":100,"2093":0,"2169":0,"2170":100,"2172":0,"2180":100,"2190":100,"2211":100,"2217":0,"2222":0,"2225":100,"2231":0,"2266":0,"2279":0,"2310":0,"2316":0,"2349":0,"2363":63,"2397":0,"2407":0,"2419":0,"2440":0,"2443":0,"2450":0,"2475":0,"2495":100,"2513":0,"2533":0,"2553":25,"2566":25,"2573":0,"2644":13,"2672":0,"2673":0,"2693":0,"2711":0,"2720":0,"2731":38,"2733":0,"2776":0,"2806":0,"2812":0,"2814":0,"2824":13,"2877":0,"2894":0,"2928":100,"2932":0,"2961":0,"2994":75,"3019":0,"3041":0,"3084":88,"3093":0,"3105":13,"3111":100,"3129":0,"3145":38,"3162":25,"3212":0,"3297":0,"3313":0,"3317":0,"3390":25,"3402":0,"3407":0,"3424":0,"3430":0,"3488":0,"3494":0,"3507":0,"3539":0,"3562":0,"3573":0,"3590":100,"3600":13,"3612":100,"3614":0,"3628":0,"3649":0,"3674":0,"3684":50,"3688":0,"3691":0,"3703":13,"3793":0,"3808":0,"3820":100,"3839":0,"3856":0,"3890":88,"3898":0,"3900":0,"3934":0,"3955":0,"3964":0,"3968":0,"3983":0,"3992":0,"4007":0,"4026":50,"4046":0,"4068":100,"4070":0,"4095":0,"4104":88,"4162":0,"4189":0,"4199":0,"4207":13,"4265":63,"4300":25,"4379":0,"4397":0,"4450":100,"4500":0,"4503":13,"4510":100,"4556":0,"4572":100,"4581":0,"4650":0,"4726":25,"4747":0,"4755":0,"4799":0,"4822":0,"4843":100,"4861":0,"4893":0,"4912":100,"4926":0,"4987":100}};
-const SOLV={klondike:(()=>{const module={};const require=()=>K;/* Klondike solver ("thoughtful": knows every hidden card). Finds a winning line or gives up.
+/* Klondike rules: the deal. (Moves and drawing use the shared engine.) */
+(()=>{const {shuf,deck52,top,red,grab,canPlace,removeCards,flipTop,seqOK,same,pile}=K;
+function klondike(o){
+  const d=shuf(deck52()),G={mode:'klondike',draw:o.draw===3?3:1,t:[],f:[[],[],[],[]],stock:[],waste:[],moves:0,passes:0,idle:0};
+  for(let i=0;i<7;i++){G.t.push(d.splice(0,i+1));top(G.t[i]).u=true}
+  G.stock=d;return G;
+}
+K.DEAL.klondike=klondike;
+})();
+
+/* Klondike: everything the app's screens need to know about this game:
+   setup options, rules text, tutorial, table layout, status line and how solver steps become hints. */
+GAMES_UI.klondike={
+  name:'Klondike',d:'The classic. Build down in alternating colors.',opts:{draw:[1,3],win:[0,1],lvl:[0,1,2,3]},def:{draw:1,win:0,lvl:0},
+  rules:['Goal: move all cards to the four foundations, Ace up to King, one pile per suit.','On the table, build down in alternating colors: a red 7 on a black 8.','You can move a whole run of face-up cards by grabbing its top card.','Only a King (or a run starting with a King) can go into an empty column.','Moving cards off a face-down card turns it over.','Tap the stock to turn over 1 or 3 cards. When it runs out, tap again to go through the waste pile again.'],
+  icon:[{s:0,r:13},{s:1,r:12}],
+  cols:7,
+  wvar:o=>o.draw,           // which setting picks the winnable-deal list
+  sub:G=>`Draw ${G.draw}`,     // status line under the title
+  variant:g=>`Draw ${g.draw}`,    // label in your results
+  tut:(C,art)=>[
+    ['The goal','Move every card to the four foundations at the top right, Ace up to King, one pile per suit.',art([[C(0,1),60,20],[C(0,2),66,26],[C(0,3),72,32],[C(1,1),150,20],[C(1,2),156,26]],44,'Foundations build up by suit')],
+    ['Build down, alternate colors','On the table, put a card on one that is one higher and the opposite color: a red 8 on a black 9.',art([[C(0,9),110,10],[C(1,8),110,40],[C(3,7),110,70]],46,'Black 9, red 8, black 7')],
+    ['Tap or drag','Tap a card and it jumps to the best place it can go. Or drag it where you want. Grab a face-up card to move it along with everything on top of it.',art([[C(2,6),60,30,'hl'],[C(0,7),150,20],[C(2,6),150,50,'']],44,'Tap the 6♦: it goes onto the 7♠')],
+    ['Empty columns and face-down cards','Only a King can start an empty column. Moving the cards off a face-down card turns it over.',art([[C(0,13),70,25],[C(0,5,false),160,20],[C(1,4),160,32]],44,'Kings fill empty columns')],
+    ['The stock','Tap the stock (top left) to turn over 1 or 3 cards. When it runs out, tap it again to go through the cards a second time. Stuck? Hint explains a good move. When everything is face up, Finish plays out the rest.',art([[C(0,1,false),40,25],[C(0,1,false),42,23],[C(3,9),110,25],[C(1,4),130,25],[C(2,12),150,25]],44,'Stock, then the turned-over waste')]
+  ],
+  layout({G,K,W,H,gap,cw,ch,X,top,y0,put,slot,fan,slots,drops}){
+    slot({p:'s'},X(0),top,'stock',G.stock.length?'':'<svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:rgba(255,255,255,.45);stroke-width:2"><path d="M20 11a8 8 0 1 0-2.3 5.6"/><path d="M20 4v7h-7"/></svg>');
+    G.stock.forEach((c,k)=>put(c,X(0)+Math.min(k,3)*.6,top-Math.min(k,3)*.6,{p:'s'},k));
+    const vis=G.draw===3?3:1,wn=G.waste.length;
+    G.waste.forEach((c,k)=>{const off=Math.max(0,k-(wn-vis));put(c,X(1)+(k>=wn-vis?off*cw*.32:0),top,{p:'w'},k)});
+    for(let j=0;j<4;j++){slot({p:'f',i:j},X(3+j),top,'','A');G.f[j].forEach((c,k)=>put(c,X(3+j),top,{p:'f',i:j},k));drops.push({ref:{p:'f',i:j},x:X(3+j),y:top,w:cw,h:ch})}
+    for(let i=0;i<7;i++){slot({p:'t',i},X(i),y0,'','K');fan(G.t[i],i,X(i),y0,{p:'t',i});drops.push({ref:{p:'t',i},x:X(i),y:y0,w:cw,h:H-y0})}
+  },
+  hint(H,x,{K,mv,fs,ccode}){
+    if(x.k==='wf'||x.k==='wt'){
+      const w=K.top(H.waste);
+      if(!w||ccode(w)!==x.c){const c={s:(x.c/13)|0,r:x.c%13+1};return{m:{k:'draw'},text:`Keep turning the stock until the <b>${K.nm(c)}</b> is on top of the waste pile. It's needed next.`,again:true}}
+      return{m:mv({p:'w'},1,x.k==='wf'?{p:'f',i:fs(w)}:{p:'t',i:x.j})};
+    }
+    if(x.k==='tf')return{m:mv({p:'t',i:x.i},1,{p:'f',i:fs(K.top(H.t[x.i]))})};
+    if(x.k==='tt')return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})};
+    if(x.k==='ft'){const fi=H.f.findIndex(f=>f.length&&ccode(K.top(f))===x.c);return{m:mv({p:'f',i:fi},1,{p:'t',i:x.j}),extra:' Taking a card back off a foundation is the key move here.'}}
+    return null;
+  }
+};
+
+/* klondike solver: finds a winning line when it can see every card. Used for winnable deals, Hint and Rewind. */
+SOLV.klondike=(()=>{const module={};const require=()=>K;
+/* Klondike solver ("thoughtful": knows every hidden card). Finds a winning line or gives up.
    A found line is only made of moves the app allows, so the deal is genuinely winnable. */
 const RK = c => c % 13 + 1, SU = c => (c / 13) | 0, RED = c => { const s = SU(c); return s === 1 || s === 2 };
 const code = c => c.s * 13 + c.r - 1;
@@ -678,160 +649,74 @@ function replay(K, G, path) {
   return K.won(G);
 }
 module.exports = { solve, replay };
-;return module.exports})(),freecell:(()=>{const module={};const require=()=>K;/* FreeCell solver. Applies the app's automatic "safe" foundation moves after every move. */
-const RK = c => c % 13 + 1, SU = c => (c / 13) | 0, RED = c => { const s = SU(c); return s === 1 || s === 2 };
-const code = c => c.s * 13 + c.r - 1;
-const fits = (c, onto) => RED(c) !== RED(onto) && RK(onto) === RK(c) + 1;
-const clone = S => ({ t: S.t.map(c => c.slice()), cells: S.cells.slice(), f: S.f.slice() });
 
-function auto(S) {
-  let moved = true;
-  while (moved) {
-    moved = false;
-    const ok = c => { const r = RK(c); if (S.f[SU(c)] !== r - 1) return false; const opp = RED(c) ? [0, 3] : [1, 2]; return r <= 2 || opp.every(o => S.f[o] >= r - 1) };
-    for (const t of S.t) if (t.length && ok(t[t.length - 1])) { S.f[SU(t.pop())]++; moved = true }
-    for (let i = 0; i < 4; i++) if (S.cells[i] >= 0 && ok(S.cells[i])) { S.f[SU(S.cells[i])]++; S.cells[i] = -1; moved = true }
-  }
-}
-const maxMove = (S, toEmpty) => { const fc = S.cells.filter(x => x < 0).length, ec = S.t.filter(t => !t.length).length - (toEmpty ? 1 : 0); return (fc + 1) * Math.pow(2, Math.max(0, ec)) };
-function runLen(t) { let n = 1; while (n < t.length && fits(t[t.length - n], t[t.length - n - 1])) n++; return t.length ? n : 0 }
+return module.exports})();
 
-function moves(S) {
-  const out = [];
-  const fe = S.cells.indexOf(-1), ee = S.t.findIndex(t => !t.length);
-  for (let i = 0; i < 8; i++) {
-    const t = S.t[i]; if (!t.length) continue;
-    const c = t[t.length - 1];
-    if (S.f[SU(c)] === RK(c) - 1) out.push({ k: 'tf', i });
-    const rl = runLen(t);
-    for (let j = 0; j < 8; j++) {
-      if (j === i) continue; const d = S.t[j];
-      if (d.length) {
-        const top = d[d.length - 1];
-        for (let n = 1; n <= rl; n++) if (fits(t[t.length - n], top)) { if (n <= maxMove(S, false)) out.push({ k: 'tt', i, j, n }); break }
-      } else if (j === ee) {
-        const mx = Math.min(rl, maxMove(S, true));
-        if (mx === t.length) continue; // whole column into an empty one: pointless
-        out.push({ k: 'tt', i, j, n: mx }); if (mx > 1) out.push({ k: 'tt', i, j, n: 1 });
-      }
-    }
-    if (fe >= 0) out.push({ k: 'tc', i, j: fe });
-  }
-  for (let ci = 0; ci < 4; ci++) {
-    const c = S.cells[ci]; if (c < 0) continue;
-    if (S.f[SU(c)] === RK(c) - 1) out.push({ k: 'cf', ci });
-    for (let j = 0; j < 8; j++) { const d = S.t[j]; if (d.length ? fits(c, d[d.length - 1]) : j === ee) out.push({ k: 'ct', ci, j }) }
-  }
-  return out;
-}
-function apply(S, m) {
-  if (m.k === 'tf') { S.f[SU(S.t[m.i].pop())]++ }
-  else if (m.k === 'tt') { S.t[m.j].push(...S.t[m.i].splice(S.t[m.i].length - m.n, m.n)) }
-  else if (m.k === 'tc') { S.cells[m.j] = S.t[m.i].pop() }
-  else if (m.k === 'cf') { S.f[SU(S.cells[m.ci])]++; S.cells[m.ci] = -1 }
-  else if (m.k === 'ct') { S.t[m.j].push(S.cells[m.ci]); S.cells[m.ci] = -1 }
-  auto(S);
-}
-function score(S) {
-  let s = S.f.reduce((a, b) => a + b, 0) * 10;
-  s += S.cells.filter(x => x < 0).length * 4 + S.t.filter(t => !t.length).length * 8;
-  for (const t of S.t) { // penalise low cards buried under higher ones
-    for (let k = 0; k < t.length; k++) { const c = t[k]; const need = RK(c) - S.f[SU(c)]; if (need <= 3) s -= (t.length - 1 - k) * (4 - need) }
-    s += runLen(t);
-  }
-  return s;
-}
-const key = S => S.t.map(t => String.fromCharCode(...t.map(x => x + 48))).sort().join('|') + '/' + S.cells.filter(x => x >= 0).sort((a, b) => a - b).join(',') + '/' + S.f.join(',');
+/* klondike: deals a solver has beaten (seed numbers in base 36), each confirmed by replaying the win. Ratings: % of 8 games won by a player that can't peek. Generated by build2.py. */
+Object.assign(WIN,{"klondike:1": "1,2,3,4,5,6,7,8,9,a,b,c,d,e,f,g,h,i,j,k,m,n,s,u,w,x,y,10,11,12,13,14,15,16,17,18,1a,1b,1c,1d,1f,1g,1i,1j,1k,1m,1n,1o,1q,1r,1s,1u,1w,1x,1y,1z,21,22,23,24,26,27,2a,2b,2c,2d,2f,2h,2j,2k,2l,2m,2n,2o,2p,2s,2u,2w,2x,2y,2z,30,31,32,33,34,37,38,39,3a,3b,3d,3e,3f,3g,3h,3i,3j,3m,3o,3p,3r,3s,3t,3v,3w,3x,3y,3z,40,41,43,45,48,49,4b,4c,4e,4f,4g,4h,4j,4k,4l,4m,4n,4o,4p,4q,4r,4s,4t,4u,4w,4y,4z,50,52,54,56,57,58,59,5a,5b,5c,5d,5e,5f,5g,5i,5j,5l,5m,5n,5p,5r,5s,5t,5u,5v,5w,5x,5y,60,61,62,63,64,65,66,67,68,69,6a,6c,6d,6e,6f,6g,6h,6j,6l,6m,6p,6q,6s,6v,6w,6x,6y,6z,70,71,74,75,76,78,79,7a,7c,7d,7e,7g,7h,7j,7k,7m,7n,7o,7p,7q,7r,7s,7t,7u,7v,7w,7z,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8e,8f,8g,8i,8j,8l,8m,8n,8o,8p,8q,8r,8s,8w,8y,8z,90,91,92,94,96,97,98,9a,9c,9e,9g,9h,9i,9j,9l,9m,9n,9o,9p,9q,9s,9t,9u,9w,9y,9z,a1,a2,a3,a4,a5,a7,a8,a9,aa,ab,ac,ad,ae,ah,aj,ak,al,am,ao,ar,as,at,au,aw,ax,ay,az,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,bb,bc,bd,be,bf,bg,bh,bj,bk,bl,bm,bp,bq,br,bs,bt,bu,bx,by,bz,c0,c1,c2,c3,c4,c5,c7,c8,c9,cb,cc,ce,cf,cg,ch,ci,cj,ck,cl,cm,co,cp,cr,cs,ct,cu,cv,cx,cy,d0,d1,d2,d4,d6,d7,d8,d9,da,db,dc,dd,df,dg,dh,di,dj,dl,dn,do,dp,dq,ds,dv,dw,dx,dz,e2,e3,e4,e6,e7,e8,e9,ea,eb,ee,ef,eg,eh,ei,ej,ek,el,em,en,eo,ep,er,es,et,eu,ev,ex,ey,ez,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fb,fc,fd,fe,ff,fg,fj,fk,fl,fm,fn,fp,fq,fr,fs,ft,fu,fy,g0,g1,g2,g3,g4,g5,g8,g9,gb,gd,gg,gh,gj,gk,gm,gn,go,gq,gr,gs,gt,gu,gv,gw,gx,gy,gz,h1,h2,h3,h4,h6,h7,h8,h9,ha,hb,hc,hd,he,hf,hg,hh,hj,hk,hm,hn,hp,hq,hr,hs,ht,hw,hx,hy,hz,i0,i2,i3,i4,i5,i6,i9,ia,ib,ic,id,ie,if,ig,ih,ii,ij,ik,im,in,io,ip,ir,is,iu,iv,iy,iz,j0,j2,j3,j5,j7,j8,j9,ja,jb,jc,jd,je,jf,jg,jh,jj,jl,jm,jn,jo,jp,jq,jt,ju,jv,jw,jx,jy,jz,k0,k1,k2,k3,k4,k5,k6,k7,k8,ka,kb,kc,kd,ke,kf,kh,ki,kj,kk,kl,kn,ko,kp,kq,kr,ks,kv,kx,ky,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,lb,lc,le,lf,lg,lh,li,lj,ll,lm,ln,lo,lp,lq,lr,lu,lv,lw,ly,lz,m0,m1,m2,m3,m4,m5,m6,m7,m9,ma,mb,mc,md,me,mg,mh,mi,mj,mk,ml,mm,mn,mo,mp,mq,ms,mt,mu,mv,mw,my,n0,n2,n3,n4,n5,n6,n7,n8,n9,nb,nc,nd,ne,nf,ng,nj,nk,nm,no,np,nq,nr,ns,nu,nv,nw,nx,ny,nz,o0,o1,o3,o5,o6,o7,o9,ob,oc,od,oe,of,og,oh,oj,ok,ol,om,on,oo,oq,ot,ov,ow,ox,oy,oz,p0,p1,p5,p6,p8,p9,pa,pc,pd,pe,pf,ph,pl,pm,pn,po,pp,pq,pr,ps,pu,pv,pw,px,py,pz,q0,q1,q2,q3,q4,q5,q6,q7,q8,qa,qb,qc,qd,qe,qf,qg,qi,qj,ql,qm,qn,qo,qp,qr,qs,qu,qw,qy,qz,r0,r1,r3,r4,r5,r6,r7,r8,r9,ra,rb,rc,rd,re,rg,rh,rj,rk,rl,rm,rn,ro,rp,rq,rr,rv,rx,ry,rz,s0,s1,s2,s3,s4,s5,s7,s8,s9,sa,sb,sc,sd,se,sf,sg,sh,si,sj,sk,sl,sm,sn,so,sp,sq,sr,ss,st,sv,sw,sx,sy,sz,t1,t2,t3,t5,t6,t8,t9,ta,tb,tf,tg,th,ti,tj,tk,tl,tn,tq,ts,tv,tw,tx,ty,u0,u1,u2,u3,u4,u5,u6,u7,u8,u9,ua,ub,ud,uf,uh,uj,uk,ul,um,un,uo,up,uq,ur,us,ut,uu,uv,uw,ux,uy,uz,v0,v1,v2,v3,v4,v5,v6,v7,v9,vb,vc,vd,ve,vh,vi,vj,vk,vl,vm,vo,vq,vr,vs,vt,vv,vw,vx,vy,vz,w0,w2,w3,w4,w5,w7,w8,wa,wb,wd,we,wf,wg,wh,wi,wj,wk,wl,wn,wp,wu,wv,ww,wy,x0,x2,x3,x4,x5,x6,x7,x8,xa,xb,xc,xd,xe,xf,xg,xh,xi,xj,xk,xm,xn,xq,xr,xs,xt,xu,xv,xx,xy,xz,y0,y1,y2,y4,y5,y6,y7,y8,yb,yf,yh,yi,yk,yl,ym,yn,yo,yp,yr,yt,yv,yx,yy,yz,z2,z3,z4,z5,z7,z8,z9,za,zd,ze,zf,zg,zh,zi,zk,zl,zn,zo,zq,zr,zt,zu,zv,zw,zx,zy,zz,100,101,104,107,108,109,10a,10b,10c,10d,10e,10f,10h,10i,10o,10p,10q,10r,10s,10t,10u,10w,10x,10y,10z,110,112,113,114,115,118,119,11a,11b,11c,11d,11e,11h,11j,11k,11l,11m,11n,11o,11p,11q,11r,11s,11t,11u,11w,11x,11y,11z,120,121,122,123,124,125,126,127,128,129,12a,12c,12e,12f,12g,12h,12i,12j,12k,12m,12o,12p,12q,12r,12t,12u,12v,12w,12y,12z,130,131,132,133,134,135,136,137,138,139,13a,13b,13e,13f,13g,13h,13i,13j,13k,13m,13n,13o,13p,13q,13s,13t,13u,13w,13x,13y,13z,140,141,142,143,145,146,147,148,149,14a,14b,14c,14f,14g,14j,14l,14m,14n,14o,14r,14s,14v,14w,14x,14y,14z,150,151,152,153,156,157,158,159,15a,15b,15c,15d,15e,15g,15h,15i,15j,15k,15l,15n,15o,15p,15q,15r,15s,15t,15u,15v,15x,15y,15z,160,162,163,165,166,167,168,169,16a,16c,16d,16e,16f,16g,16i,16k,16n,16o,16p,16q,16r,16s,16u,16w,16x,16z,171,174,175,176,177,178,179,17a,17b,17c,17d,17e,17f,17h,17i,17j,17m,17n,17o,17p,17q,17r,17u,17v,17w,17x,17y,180,182,183,184,185,186,187,188,189,18a,18c,18d,18e,18f,18g,18h,18i,18j,18k,18l,18m,18o,18p,18q,18r,18s,18t,18v,18x,18y,18z,190,192,193,194,196,197,198,19a,19b,19c,19e,19f,19i,19k,19l,19o,19p,19q,19r,19s,19u,19v,19w,19x,19z,1a0,1a1,1a2,1a3,1a4,1a5,1a6,1a8,1aa,1ab,1ac,1ad,1ae,1af,1ag,1ah,1ai,1ak,1al,1am,1an,1ap,1aq,1ar,1at,1au,1av,1aw,1ax,1ay,1az,1b0,1b1,1b2,1b3,1b4,1b5,1b7,1b9,1bb,1bc,1bd,1be,1bf,1bg,1bh,1bi,1bj,1bk,1bl,1bm,1bn,1bp,1bq,1br,1bs,1bt,1bu,1bw,1bx,1by,1c1,1c2,1c3,1c4,1c5,1c6,1c7,1c8,1c9,1cb,1cc,1cd,1ce,1cg,1ch,1ci,1cj,1cl,1cm,1cn,1co,1cp,1cq,1cr,1ct,1cu,1cv,1cx,1cy,1cz,1d2,1d3,1d5,1d6,1d7,1d9,1da,1dc,1dd,1de,1dg,1dh,1dj,1dm,1do,1dq,1ds,1dt,1du,1dv,1dx,1dy,1dz,1e0,1e1,1e3,1e4,1e6,1e8,1e9,1ea,1eb,1ec,1ed,1ee,1eg,1eh,1ei,1ej,1ek,1em,1en,1eo,1ep,1eq,1es,1et,1eu,1ev,1ew,1ey,1ez,1f0,1f1,1f3,1f7,1f8,1f9,1fa,1fb,1fc,1fd,1fe,1ff,1fg,1fh,1fi,1fj,1fk,1fm,1fn,1fo,1fq,1fr,1fs,1ft,1fu,1fv,1fw,1fx,1fy,1g0,1g2,1g3,1g4,1g5,1g6,1g7,1g8,1g9,1ga,1gd,1ge,1gg,1gh,1gi,1gj,1gl,1gm,1go,1gp,1gq,1gr,1gt,1gu,1gv,1gx,1gy,1h0,1h3,1h4,1h5,1h7,1h8,1h9,1ha,1hb,1hd", "klondike:3": "1,3,4,5,7,8,a,b,c,d,e,f,g,i,j,k,l,n,s,u,v,x,y,10,11,14,15,16,17,18,1a,1c,1d,1f,1i,1k,1m,1n,1o,1p,1q,1r,1s,1t,1u,1w,1x,1z,22,23,26,27,28,2b,2c,2d,2f,2h,2i,2j,2k,2l,2m,2n,2o,2q,2r,2s,2u,2w,2x,2z,30,31,32,33,34,35,37,38,39,3a,3b,3c,3d,3e,3f,3g,3h,3i,3j,3m,3o,3p,3r,3s,3t,3v,3w,3x,3y,3z,40,41,43,45,46,47,49,4b,4c,4f,4g,4h,4i,4k,4l,4m,4n,4o,4p,4q,4s,4t,4u,4v,4z,50,52,54,56,57,58,59,5a,5c,5d,5f,5g,5h,5i,5j,5k,5l,5m,5n,5p,5r,5u,5w,5x,5y,60,61,62,63,64,65,66,67,68,69,6b,6d,6e,6f,6g,6h,6j,6l,6m,6n,6p,6s,6t,6v,6w,6x,6y,6z,70,74,75,76,78,79,7a,7b,7c,7e,7g,7h,7i,7j,7k,7l,7m,7n,7p,7q,7r,7s,7t,7u,7v,7w,7z,80,81,82,83,84,85,86,87,88,89,8a,8c,8e,8f,8g,8i,8j,8l,8m,8n,8o,8p,8q,8r,8s,8t,8w,8y,8z,90,91,94,95,96,97,9a,9c,9e,9g,9h,9i,9j,9l,9n,9o,9p,9q,9s,9t,9u,9w,9y,9z,a1,a2,a3,a4,a5,a7,a8,a9,aa,ab,ac,ad,aj,ak,al,am,ao,ap,aq,ar,as,at,au,aw,ax,ay,az,b0,b1,b2,b3,b5,b6,b7,b8,b9,bb,bd,be,bf,bg,bh,bj,bk,bl,bm,bn,bp,bq,br,bs,bu,bx,bz,c0,c1,c2,c3,c4,c5,c7,c8,cb,cc,ce,cf,cg,ch,ci,ck,cl,cm,co,cp,cr,ct,cv,cy,d0,d1,d2,d3,d4,d7,d8,db,dc,dg,dh,di,dj,dl,dn,do,dp,dq,du,dv,dw,dx,e1,e2,e3,e4,e6,e7,e8,ea,eb,ee,ef,eg,eh,ei,ej,ek,el,em,en,eo,ep,er,es,et,eu,ev,ex,ey,ez,f0,f4,f5,f7,f8,f9,fb,fc,fd,fe,ff,fg,fj,fk,fl,fm,fn,fp,fq,fr,fs,ft,fw,fy,fz,g0,g1,g2,g3,g4,g5,g6,g9,gd,gg,gh,gi,gj,gk,gm,go,gr,gu,gv,gw,gx,gy,gz,h1,h2,h3,h4,h6,h8,h9,hb,hc,hd,he,hf,hh,hj,hk,hm,hn,hp,hq,hr,hs,ht,hw,hy,hz,i0,i3,i4,i5,i6,ib,ic,id,if,ig,ih,ii,ij,im,in,io,ip,ir,is,iu,iv,ix,iy,iz,j2,j5,j7,j8,jb,jc,jd,jf,jg,jh,jj,jl,jm,jn,jo,js,ju,jv,jw,jy,jz,k0,k1,k2,k3,k4,k5,k6,k7,k8,ka,kb,kc,kd,kg,kh,ki,kj,kk,kl,kp,kq,kr,ks,kv,kx,ky,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,lb,lc,le,lf,lh,li,lj,ll,lm,lo,lq,lu,lv,lw,lx,ly,lz,m0,m1,m3,m5,m6,m9,ma,mb,mc,md,me,mg,mh,mi,mj,mk,mm,mn,mo,mp,ms,mt,mu,mv,mw,n0,n2,n4,n5,n6,n7,n8,n9,nb,nc,ne,nf,nj,nk,nm,no,np,nq,nr,ns,nu,nv,nw,nx,nz,o0,o1,o2,o3,o4,o5,o6,o7,o9,ob,oc,od,of,og,oh,oj,ok,ol,om,on,oo,op,ot,ov,ox,oy,oz,p1,p5,p8,p9,pa,pc,pd,pe,pf,ph,pk,pn,po,pp,pq,pr,ps,pu,pv,px,py,pz,q1,q2,q3,q4,q5,q6,q7,q8,qa,qb,qc,qd,qf,qg,qi,qj,ql,qm,qo,qp,qr,qs,qt,qu,qv,qw,qy,qz,r0,r1,r2,r4,r5,r6,r7,r8,r9,rb,rc,re,rg,rh,rk,rl,rm,rn,ro,rp,rq,rr,rw,s0,s1,s2,s3,s4,s5,s6,s7,s8,sa,sc,sd,se,sf,sg,sh,si,sk,sl,sn,so,sp,sq,sr,ss,st,sv,sw,sx,sz,t1,t2,t3,t4,t5,t6,t9,ta,tb,te,tf,tg,th,ti,tj,tn,tq,tr,ts,tt,tv,tw,tx,ty,u0,u1,u3,u4,u5,u6,u7,u8,u9,ua,ub,uh,uj,uk,ul,um,uo,up,uq,ur,us,uu,uw,ux,uy,uz,v0,v1,v2,v3,v4,v5,v6,v7,vb,ve,vh,vi,vj,vk,vl,vm,vo,vq,vr,vs,vv,vw,vx,vy,vz,w0,w1,w2,w3,w4,w5,w7,w8,wa,wb,wd,we,wg,wh,wj,wk,wl,wn,wo,ws,wu,wv,ww,wx,wy,wz,x0,x3,x4,x5,x6,x7,x8,xa,xb,xc,xd,xe,xf,xg,xi,xk,xm,xn,xo,xq,xr,xs,xt,xv,xw,xx,xz,y0,y2,y4,y5,y6,y8,y9,yf,yg,yh,yk,yl,ym,yn,yo,yp,yr,yt,yx,yz,z2,z3,z5,z7,z8,z9,zb,zc,zd,ze,zf,zg,zh,zi,zl,zn,zo,zq,zr,zu,zw,zx,zy,zz,100,103,104,107,108,109,10a,10b,10c,10d,10e,10f,10g,10h,10i,10k,10l,10o,10p,10q,10r,10s,10t,10u,10w,10x,10y,10z,112,113,114,115,118,119,11a,11b,11c,11d,11h,11i,11j,11k,11l,11m,11n,11o,11p,11q,11r,11s,11t,11u,11x,11y,11z,120,121,122,123,125,126,127,128,129,12a,12c,12e,12f,12g,12h,12j,12k,12m,12n,12o,12r,12t,12u,12v,12y,12z,130,131,132,133,134,136,137,138,139,13a,13b,13e,13f,13g,13h,13i,13j,13k,13m,13n,13o,13p,13q,13s,13u,13w,13x,13y,13z,143,144,145,146,148,14a,14b,14c,14f,14j,14l,14m,14n,14o,14r,14s,14t,14u,14v,14w,14x,14y,150,152,153,154,156,157,158,15a,15b,15c,15d,15e,15h,15i,15j,15k,15n,15p,15q,15r,15s,15t,15u,15v,15x,15y,15z,162,165,166,167,169,16a,16b,16c,16d,16e,16g,16k,16l,16m,16n,16p,16q,16r,16u,16x,16z,171,176,179,17b,17c,17d,17e,17f,17h,17i,17m,17n,17o,17p,17q,17r,17s,17t,17u,17v,17w,17x,17y,180,182,183,184,185,187,188,189,18d,18e,18g,18h,18i,18j,18k,18m,18p,18q,18r,18s,18t,18v,18w,18x,18y,18z,190,192,193,194,196,197,19a,19e,19i,19j,19k,19l,19o,19p,19r,19u,19w,19x,19z,1a0,1a1,1a2,1a3,1a4,1a5,1a6,1a7,1a8,1ab,1ac,1ad,1ae,1af,1ah,1ai,1aj,1ak,1al,1am,1an,1ap,1at,1au,1av,1aw,1ax,1ay,1az,1b0,1b3,1b4,1b7,1b9,1bb,1bd,1be,1bf,1bg,1bh,1bi,1bj,1bk,1bl,1bm,1bn,1bp,1bq,1br,1bs,1bt,1bu,1bx,1by,1c0,1c1,1c2,1c4,1c5,1c6,1c7,1c8,1c9,1cb,1cd,1ce,1cf,1cg,1ch,1ci,1cl,1cm,1cn,1co,1cp,1cq,1ct,1cu,1cv,1cx,1cy,1d2,1d5,1d7,1d9,1da,1db,1dc,1dd,1de,1dg,1dh,1di,1dj,1dk,1dm,1dq,1ds,1du,1dv,1dz,1e1,1e3,1e4,1e5,1e6,1e8,1e9,1ea,1eb,1ec,1ed,1ee,1eg,1eh,1ei,1ej,1ek,1el,1em,1en,1eo,1ep,1es,1et,1eu,1ev,1ew,1ey,1f0,1f1,1f5,1f7,1f8,1f9,1fa,1fb,1fd,1fe,1ff,1fg,1fj,1fm,1fn,1fo,1fp,1fq,1fr,1fs,1ft,1fv,1fw,1fx,1fy,1g0,1g2,1g3,1g5,1g6,1g7,1g8,1g9,1ga,1gd,1ge,1gg,1gi,1gj,1gm,1gp,1gq,1gr,1gt,1gu,1gv,1gx,1gy,1h0,1h3,1h4,1h5,1h6,1h8,1h9,1ha,1hd,1he,1hf,1hi,1hk,1hl,1hn,1hp,1hq,1hr,1hs,1ht,1hv,1hy,1hz,1i0,1i2,1i3,1i5,1i6,1i7,1i8,1i9,1ic,1id,1if,1ig,1ij,1il,1in,1io,1ip,1iq,1it,1iu,1iv,1ix,1j2,1j3,1j4,1j5,1j6,1j8,1j9,1ja,1jc,1jd,1je,1jg,1jh,1ji,1jj,1jm,1jp,1js,1jt,1ju,1jv,1jy,1jz,1k1,1k5,1k6,1k7,1k8,1ka,1kb,1kc,1kd,1ke,1kh,1ki,1kj,1kl,1km,1kn,1ko,1kp,1kq,1kr,1ks,1kt,1kv,1kw,1kx,1ky,1kz,1l3,1l4,1l6,1l7,1l9,1la,1lb,1lc,1lf,1lg,1lh,1ll,1lm,1lo,1lr,1ls,1lt,1lu,1ly,1m0,1m1,1m2,1m3,1m4,1m5,1m6,1m7,1m9,1ma,1mb,1mc,1md,1me,1mf,1mg,1mh,1mi,1mj,1mk,1mn,1mo,1mq,1mr,1mt,1mu,1mv,1mw,1my,1mz,1n0,1n1,1n2,1n4,1n7,1n8,1na,1nb,1nc,1nd,1ne,1nf,1ng,1nh,1nj,1nl,1nm,1nn,1no"});
+Object.assign(RATE,{"klondike:1":{"1":100,"2":0,"3":38,"4":63,"5":88,"6":0,"7":100,"8":13,"9":100,"10":100,"11":75,"12":100,"13":63,"14":100,"15":75,"16":100,"17":100,"18":0,"19":0,"20":100,"22":100,"23":75,"28":38,"30":100,"32":13,"33":100,"34":100,"36":100,"37":100,"38":0,"39":0,"40":100,"41":0,"42":25,"43":88,"44":100,"46":100,"47":100,"48":50,"49":100,"51":0,"52":50,"54":88,"55":100,"56":100,"58":0,"59":100,"60":100,"62":63,"63":100,"64":88,"66":75,"68":38,"69":0,"70":100,"71":100,"73":0,"74":100,"75":88,"76":100,"78":100,"79":0,"82":0,"83":50,"84":100,"85":100,"87":0,"89":0,"91":100,"92":100,"93":25,"94":100,"95":100,"96":100,"97":38,"100":88,"102":100,"104":100,"105":38,"106":13,"107":100,"108":0,"109":13,"110":63,"111":88,"112":100,"115":100,"116":100,"117":100,"118":100,"119":50,"121":100,"122":100,"123":63,"124":50,"125":88,"126":88,"127":0,"130":100,"132":63,"133":100,"135":100,"136":100,"137":13,"139":0,"140":75,"141":100,"142":100,"143":0,"144":13,"145":100,"147":100,"149":88,"152":0,"153":0,"155":88,"156":0,"158":75,"159":100,"160":100,"161":100,"163":88,"164":100,"165":100,"166":0,"167":88,"168":88,"169":13,"170":88,"171":13,"172":75,"173":88,"174":100,"176":13,"178":13,"179":100,"180":100,"182":13,"184":63,"186":25,"187":0,"188":100,"189":88,"190":100,"191":0,"192":100,"193":0,"194":100,"195":100,"196":100,"198":100,"199":50,"201":0,"202":100,"203":100,"205":63,"207":88,"208":100,"209":38,"210":25,"211":100,"212":0,"213":100,"214":100,"216":100,"217":100,"218":100,"219":25,"220":25,"221":50,"222":25,"223":88,"224":25,"225":0,"226":25,"228":100,"229":100,"230":100,"231":100,"232":100,"233":100,"235":100,"237":0,"238":50,"241":50,"242":100,"244":100,"247":100,"248":100,"249":88,"250":0,"251":88,"252":0,"253":0,"256":88,"257":13,"258":100,"260":63,"261":100,"262":13,"264":100,"265":0,"266":100,"268":88,"269":38,"271":88,"272":100,"274":100,"275":88,"276":63,"277":0,"278":38,"279":100,"280":38,"281":100,"282":0,"283":100,"284":50,"287":100,"288":100,"289":38,"290":13,"291":0,"292":100,"293":100,"294":13,"295":63,"296":0,"297":100,"298":100,"299":100,"300":100,"302":75,"303":75,"304":100,"306":100,"307":100,"309":13,"310":100,"311":50,"312":0,"313":0,"314":88,"315":75,"316":100,"320":100,"322":75,"323":0,"324":13,"325":100,"326":38,"328":25,"330":0,"331":38,"332":88,"334":25,"336":63,"338":0,"340":88,"341":13,"342":88,"343":63,"345":100,"346":100,"347":100,"348":100,"349":75,"350":100,"352":100,"353":100,"354":63,"356":75,"358":100,"359":0,"361":100,"362":100,"363":100,"364":0,"365":100,"367":100,"368":88,"369":38,"370":25,"371":100,"372":100,"373":100,"374":63,"377":13,"379":100,"380":0,"381":13,"382":100,"384":100,"387":100,"388":100,"389":100,"390":13,"392":100,"393":100,"394":13},"klondike:3":{"1":38,"3":25,"4":13,"5":0,"7":0,"8":63,"10":0,"11":0,"12":38,"13":13,"14":75,"15":38,"16":25,"18":38,"19":0,"20":25,"21":0,"23":50,"28":75,"30":0,"31":0,"33":38,"34":0,"36":38,"37":0,"40":88,"41":0,"42":75,"43":50,"44":38,"46":38,"48":88,"49":75,"51":0,"54":25,"56":25,"58":0,"59":75,"60":25,"61":0,"62":88,"63":75,"64":63,"65":13,"66":38,"68":88,"69":0,"71":13,"74":13,"75":75,"78":13,"79":0,"80":0,"83":0,"84":75,"85":50,"87":38,"89":13,"90":13,"91":75,"92":0,"93":63,"94":13,"95":88,"96":63,"98":13,"99":13,"100":25,"102":0,"104":13,"105":0,"107":63,"108":75,"109":25,"110":50,"111":13,"112":25,"113":50,"115":13,"116":100,"117":63,"118":88,"119":38,"120":0,"121":75,"122":25,"123":88,"124":0,"125":75,"126":50,"127":0,"130":100,"132":0,"133":25,"135":0,"136":13,"137":0,"139":0,"140":0,"141":100,"142":88,"143":0,"144":0,"145":63,"147":75,"149":0,"150":0,"151":25,"153":13,"155":0,"156":13,"159":25,"160":88,"161":25,"162":13,"164":25,"165":38,"166":0,"167":0,"168":0,"169":13,"170":0,"172":13,"173":0,"174":0,"175":0,"179":75,"180":50,"182":38,"184":25,"186":13,"187":0,"188":88,"189":100,"190":25,"192":0,"193":0,"195":0,"196":13,"197":75,"198":0,"199":0,"200":0,"201":25,"202":13,"203":25,"205":0,"207":63,"210":0,"212":0,"213":88,"214":100,"216":63,"217":63,"218":63,"219":13,"220":50,"221":88,"222":25,"223":38,"224":25,"225":0,"227":0,"229":75,"230":13,"231":25,"232":38,"233":13,"235":88,"237":13,"238":38,"239":0,"241":0,"244":0,"245":13,"247":75,"248":100,"249":100,"250":0,"251":0,"252":0,"256":63,"257":25,"258":25,"260":38,"261":88,"262":13,"263":0,"264":88,"266":38,"268":38,"269":0,"270":13,"271":13,"272":100,"273":0,"274":38,"275":75,"277":0,"278":38,"279":38,"280":50,"281":25,"282":75,"283":38,"284":38,"287":25,"288":63,"289":13,"290":38,"291":0,"292":0,"293":13,"294":25,"295":38,"296":0,"297":25,"298":13,"300":100,"302":25,"303":50,"304":100,"306":88,"307":25,"309":13,"310":0,"311":0,"312":75,"313":25,"314":0,"315":75,"316":88,"317":0,"320":63,"322":25,"323":0,"324":0,"325":88,"328":25,"329":0,"330":63,"331":0,"334":0,"336":38,"338":0,"340":88,"341":0,"342":63,"343":25,"345":0,"347":38,"348":38,"349":13,"350":0,"352":75,"353":38,"354":0,"356":0,"358":100,"359":88,"361":88,"362":0,"363":38,"364":0,"365":100,"367":13,"368":13,"369":0,"370":50,"371":25,"372":38,"373":25,"379":75,"380":0,"381":0,"382":63,"384":100,"385":13,"386":13,"387":38,"388":63,"389":75,"390":13,"392":50,"393":13,"394":25,"395":0,"396":0,"397":0,"398":13,"399":0,"401":25,"402":0,"403":0,"404":75,"405":25,"407":0,"409":13,"410":50,"411":0,"412":13,"413":25,"415":0,"416":0,"417":63,"418":38,"419":25,"421":0,"422":0,"423":75,"424":88,"426":25,"429":100,"431":100,"432":0,"433":63,"434":88,"435":25,"436":50,"437":0,"439":0,"440":50,"443":0,"444":100,"446":0,"447":63,"448":63,"449":0,"450":25,"452":88,"453":50,"454":25,"456":0,"457":0,"459":88,"461":100,"463":38,"466":0,"468":13,"469":25,"470":25,"471":0,"472":38,"475":75,"476":0,"479":75,"480":25,"484":88,"485":75,"486":25,"487":50,"489":13,"491":25,"492":50,"493":13,"494":63,"498":100,"499":100,"500":75,"501":38,"505":0,"506":63,"507":88,"508":50,"510":0,"511":50,"512":0,"514":13,"515":25,"518":0,"519":75,"520":0,"521":88,"522":13,"523":88,"524":38,"525":25,"526":50,"527":0,"528":63,"529":0,"531":13,"532":25,"533":63,"534":0,"535":0,"537":13,"538":38,"539":0,"540":50,"544":50,"545":13,"547":100,"548":0,"549":13,"551":0,"552":63,"553":0,"554":38,"555":0,"556":75,"559":25,"560":50,"561":0,"562":0,"563":38,"565":63,"566":13,"567":0,"568":0,"569":0,"572":25,"574":100,"575":0,"576":75,"577":25,"578":63,"579":38,"580":13,"581":25,"582":25,"585":0,"589":0,"592":25,"593":25,"594":0,"595":75,"596":50,"598":13,"600":0,"603":0,"606":50,"607":25,"608":75,"609":38,"610":63,"611":63,"613":13,"614":0,"615":0,"616":0,"618":50,"620":13,"621":25,"623":88,"624":13,"625":25,"626":13,"627":13,"629":0}});
 
-function solve(G, limit = 100000) {
-  const S0 = { t: G.t.map(t => t.map(code)), cells: G.cells.map(c => c ? code(c) : -1), f: [0, 1, 2, 3].map(s => { const f = G.f.find(f => f.length && f[0].s === s); return f ? f.length : 0 }) };
+/* Spider rules: the deal, finished runs clearing, and dealing a new row. */
+(()=>{const {shuf,deck52,top,red,grab,canPlace,removeCards,flipTop,seqOK,same,pile}=K;
+function spider(o){
+  const suits=o.suits===1?[0]:o.suits===2?[0,1]:[0,1,2,3],d=[];let k=0;
+  while(d.length<104){for(const s of suits)for(let r=1;r<=13;r++)if(d.length<104)d.push({id:'c'+(k++),s,r,u:false})}
+  shuf(d);
+  const G={mode:'spider',suits:suits.length,t:[],f:[],stock:[],done:0,moves:0,idle:0};
+  for(let i=0;i<10;i++){G.t.push(d.splice(0,i<4?6:5));top(G.t[i]).u=true}
+  G.stock=d;return G;
+}
+function spiderCheck(G,i){
+  const t=G.t[i];if(t.length<13)return null;
+  const run=t.slice(-13);if(run[0].r!==13||!seqOK(G,run))return null;
+  t.splice(-13,13);G.f.push(run);G.done++;flipTop(G,{p:'t',i});return run;
+}
+function spiderDeal(G){
+  if(!G.stock.length)return{err:'The stock is empty'};
+  if(G.t.some(t=>!t.length))return{err:'Fill every empty column before dealing'};
+  const runs=[];for(let i=0;i<10;i++){const c=G.stock.pop();c.u=true;G.t[i].push(c)}
+  for(let i=0;i<10;i++){const r=spiderCheck(G,i);if(r)runs.push(r)}
+  G.moves++;return{dealt:true,runs};
+}
 
-  const seen = new Set(); let nodes = 0, result = null;
-  const path = [];
-  function dfs(S) {
-    if (S.f.every(x => x === 13)) { result = path.slice(); return true }
-    if (++nodes > limit || path.length > 220) return false;
-    const k = key(S); if (seen.has(k)) return false; seen.add(k);
-    const kids = moves(S).map(m => { const S2 = clone(S); apply(S2, m); return { m, S2, sc: score(S2) } }).sort((a, b) => b.sc - a.sc);
-    for (const c of kids) { path.push(c.m); if (dfs(c.S2)) return true; path.pop(); if (nodes > limit) return false }
-    return false;
-  }
-  dfs(S0);
-  return { ok: !!result, path: result, nodes };
-}
-function replay(K, G, path) {
+K.DEAL.spider=spider;Object.assign(K,{spiderCheck,spiderDeal});
+})();
 
-  const fslot = c => { for (let j = 0; j < 4; j++) if (K.canPlace(G, [c], { p: 'f', i: j })) return j; return -1 };
-  for (const m of path) {
-    let from, n = 1, to;
-    if (m.k === 'tf') { from = { p: 't', i: m.i }; const t = G.t[m.i]; to = { p: 'f', i: fslot(t[t.length - 1]) } }
-    else if (m.k === 'tt') { from = { p: 't', i: m.i }; n = m.n; to = { p: 't', i: m.j } }
-    else if (m.k === 'tc') { from = { p: 't', i: m.i }; to = { p: 'c', i: m.j } }
-    else if (m.k === 'cf') { from = { p: 'c', i: m.ci }; to = { p: 'f', i: fslot(G.cells[m.ci]) } }
-    else { from = { p: 'c', i: m.ci }; to = { p: 't', i: m.j } }
-    const g = from.p === 't' ? K.grab(G, from, G.t[from.i].length - n) : K.grab(G, from);
-    if (!g || g.length !== n || to.i < 0 || !K.canPlace(G, g, to)) return false;
-    K.move(G, { from, n, to });
+/* Spider: everything the app's screens need to know about this game:
+   setup options, rules text, tutorial, table layout, status line and how solver steps become hints. */
+GAMES_UI.spider={
+  name:'Spider',d:'Make King-to-Ace runs in one suit to clear them.',opts:{suits:[1,2,4],win:[0,1]},def:{suits:1,win:0},
+  rules:['Goal: build eight runs from King down to Ace in a single suit. A finished run clears itself.','You can put any card on a card one higher, whatever the suit.','Only runs in a single suit move together.','Any card or run can go into an empty column.','Tap the stock to deal one card onto every column. Every column needs at least one card first.','1 suit is relaxed, 2 suits is a challenge, 4 suits is hard.'],
+  icon:[{s:0,r:9},{s:0,r:8}],
+  cols:10,
+  yPad:6,
+  wvar:o=>o.suits,           // which setting picks the winnable-deal list
+  sub:G=>`${G.suits} suit${G.suits>1?'s':''} · ${G.done}/8 runs`,     // status line under the title
+  variant:g=>`${g.suits} suit${g.suits>1?'s':''}`,    // label in your results
+  tut:(C,art)=>[
+    ['The goal','Build eight runs from King down to Ace, each in a single suit. A finished run clears off the table by itself.',art([[C(0,13),120,6],[C(0,12),120,22],[C(0,11),120,38],[C(0,10),120,54],[C(0,9),120,70]],40,'A same-suit run, King downwards')],
+    ['Build down, any suit','You can put any card on a card one higher, whatever the suit. Only runs in the same suit can be moved together, so try to keep suits together.',art([[C(0,9),80,15],[C(1,8),80,45],[C(0,9),170,15],[C(0,8),170,45]],42,'Both are allowed; the right one moves as a group')],
+    ['Empty columns','Any card or same-suit run can go into an empty column. Empty columns are very useful for sorting runs.',art([[C(0,7),110,20],[C(0,6),110,50]],44,'Anything can start an empty column')],
+    ['Dealing','Tap the stock at the top right to deal one new card onto every column. Every column must have at least one card before you deal.',art([[C(0,1,false),190,20],[C(0,1,false),182,20],[C(0,1,false),174,20]],40,'5 deals of 10 cards')],
+    ['Choose your challenge','1 suit is relaxed, 2 suits is a real challenge, 4 suits is hard. Hint explains a good move whenever you are stuck.',art([[C(0,5),60,30],[C(1,5),110,30],[C(2,5),160,30],[C(3,5),210,30]],38,'')]
+  ],
+  layout({G,K,W,H,gap,cw,ch,X,top,y0,put,slot,fan,slots,drops}){
+    G.f.forEach((run,k)=>run.forEach((c,m)=>put(c,X(0)+k*cw*.28,top,{p:'x'},m)));
+    if(!G.f.length)slot({p:'x'},X(0),top,'','<svg><use href="#s0"/></svg>');
+    const deals=G.stock.length/10;slot({p:'s'},X(9),top,'stock','');
+    G.stock.forEach((c,k)=>{const d=Math.floor(k/10);put(c,X(9)-d*cw*.22,top,{p:'s'},k)});
+    slots.push({ref:{p:'lab'},x:X(9)-cw*1.4,y:top+ch+2,cls:'lab',inner:deals?`${deals} deal${deals>1?'s':''} left`:''});
+    for(let i=0;i<10;i++){slot({p:'t',i},X(i),y0);fan(G.t[i],i,X(i),y0,{p:'t',i});drops.push({ref:{p:'t',i},x:X(i),y:y0,w:cw,h:H-y0})}
+  },
+  hint(H,x,{K,mv,fs,ccode}){
+    if(x.k==='d')return{m:{k:'deal'}};return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})}
+    return null;
   }
-  return K.won(G);
-}
-module.exports = { solve, replay };
-;return module.exports})(),pyramid:(()=>{const module={};const require=()=>K;/* Pyramid solver: all pyramid cards are visible; the solver also knows the stock order. */
-const K0 = require('../core.js');
-function solve(G, limit = 500000) {
-  const py = G.py.map(c => c ? c.r : 0), T = G.waste.map(c => c.r).concat(G.stock.slice().reverse().map(c => c.r)), maxP = G.maxPasses;
-  let mask0 = 0; G.py.forEach((c, i) => { if (!c) mask0 |= 1 << i });
-  const kids = []; for (let i = 0; i < 28; i++) kids.push(K0.pyKids(i));
-  const free = (mask, i) => !(mask >> i & 1) && kids[i].every(k => mask >> k & 1);
-  const FULL = (1 << 28) - 1, seen = new Set(); let nodes = 0, result = null;
-  // talon state: tm = bitmask of removed talon cards (by original index), p = original index of waste top or -1
-  const live = (tm) => { const a = []; for (let i = 0; i < T.length; i++) if (!(tm >> i & 1)) a.push(i); return a };
-  function dfs(mask, tm, p, passes, path) {
-    if (mask === FULL) { result = path; return true }
-    if (++nodes > limit) return false;
-    const k = mask + ',' + tm + ',' + p + ',' + passes; if (seen.has(k)) return false; seen.add(k);
-    const fr = []; for (let i = 0; i < 28; i++) if (free(mask, i)) fr.push(i);
-    const L = live(tm), wi = p >= 0 ? p : -1, w = wi >= 0 ? T[wi] : 0;
-    const prevOf = (tm2, idx) => { let q = -1; for (let i = 0; i < idx; i++) if (!(tm2 >> i & 1)) q = i; return q };
-    const ms = [];
-    // kings first (always safe), then pyramid pairs, then pairs with the waste, then draw
-    for (const i of fr) if (py[i] === 13) ms.push({ a: i, b: null });
-    if (w === 13) ms.push({ a: 'w', b: null });
-    for (let x = 0; x < fr.length; x++) for (let y = x + 1; y < fr.length; y++) if (py[fr[x]] + py[fr[y]] === 13) ms.push({ a: fr[x], b: fr[y] });
-    if (wi >= 0) for (const i of fr) if (py[i] + w === 13) ms.push({ a: i, b: 'w' });
-    if (ms.length && ms[0].b === null) { // a king can always be removed straight away
-      const m = ms[0];
-      if (m.a === 'w') return dfs(mask, tm | 1 << wi, prevOf(tm, wi), passes, path.concat([{ k: 'pair', a: 'w', b: null }]));
-      return dfs(mask | 1 << m.a, tm, p, passes, path.concat([{ k: 'pair', a: m.a, b: null }]));
-    }
-    for (const m of ms) {
-      let nm = mask, ntm = tm, np = p;
-      if (m.a !== 'w') nm |= 1 << m.a;
-      if (m.b === 'w') { ntm |= 1 << wi; np = prevOf(tm, wi) } else nm |= 1 << m.b;
-      if (dfs(nm, ntm, np, passes, path.concat([{ k: 'pair', a: m.a, b: m.b }]))) return true;
-      if (nodes > limit) return false;
-    }
-    // draw
-    const pos = L.indexOf(p); // -1 if waste empty
-    if (pos < L.length - 1) { if (dfs(mask, tm, L[pos + 1], passes, path.concat([{ k: 'draw' }]))) return true }
-    else if (L.length && passes < maxP) { if (dfs(mask, tm, -1, passes + 1, path.concat([{ k: 'draw' }]))) return true }
-    return false;
-  }
-  dfs(mask0, 0, G.waste.length - 1, G.passes || 0, []);
-  return { ok: !!result, path: result, nodes };
-}
-function replay(K, G, path) {
-  for (const m of path) {
-    if (m.k === 'draw') { if (!K.pyCanDraw(G)) return false; K.draw(G); continue }
-    const ref = x => x === 'w' ? { p: 'w' } : { p: 'py', i: x };
-    const a = ref(m.a), b = m.b == null ? null : ref(m.b);
-    if (!K.pyCanPair(G, a, b)) return false;
-    K.pyRemove(G, a, b);
-  }
-  return K.won(G);
-}
-module.exports = { solve, replay };
-;return module.exports})(),spider:(()=>{const module={};const require=()=>K;/* Spider solver ("thoughtful": knows hidden cards and the stock). Best-first DFS with a node limit. */
+};
+
+/* spider solver: finds a winning line when it can see every card. Used for winnable deals, Hint and Rewind. */
+SOLV.spider=(()=>{const module={};const require=()=>K;
+/* Spider solver ("thoughtful": knows hidden cards and the stock). Best-first DFS with a node limit. */
 const RK = c => c % 13 + 1, SU = c => (c / 13) | 0;
 const code = c => c.s * 13 + c.r - 1;
 const clone = S => ({ t: S.t.map(c => c.slice()), down: S.down.slice(), stock: S.stock.slice(), done: S.done });
@@ -933,11 +818,308 @@ function replay(K, G, path) {
   return K.won(G);
 }
 module.exports = { solve, replay };
-;return module.exports})()};
-/*SOLVE*/
-</script>
-<script>
-{
+
+return module.exports})();
+
+/* spider: deals a solver has beaten (seed numbers in base 36), each confirmed by replaying the win. Ratings: % of 8 games won by a player that can't peek. Generated by build2.py. */
+Object.assign(WIN,{"spider:1": "1,2,3,4,5,9,a,c,e,f,g,h,i,j,k,l,m,n,o,q,r,s,t,u,v,w,x,y,z,10,13,14,15,16,17,19,1b,1c,1d,1e,1f,1h,1i,1j,1k,1l,1m,1o,1p,1q,1t,1u,1v,1w,1x,1y,20,21,23,24,26,27,28,29,2a,2b,2c,2d,2e,2f,2g,2i,2j,2k,2l,2m,2n,2o,2p,2q,2s,2t,2u,2v,2x,2y,31,32,33,34,35,37,38,39,3a,3b,3d,3e,3f,3g,3h,3i,3j,3k,3l,3m,3n,3o,3p,3r,3s,3t,3u,3v,3w,3x,3y,40,41,43,44,45,46,47,48,49,4a,4c,4d,4e,4f,4g,4h,4i,4j,4k,4l,4n,4o,4p,4s,4t,4u,4v,4w,4x,4y,50,51,52,53,54,56,57,58,59,5a,5b,5c,5d,5e,5f,5g,5h,5i,5j,5k,5l,5m,5n,5o,5q,5r,5u,5v,5w,5y,5z,60,61,62,63,64,65,66,67,68,69,6a,6b,6d,6e,6f,6g,6h,6i,6j,6k,6l,6n,6o,6p,6q,6r,6s,6t,6u,6v,6w,6x,6y,6z,70,71,72,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,7g,7h,7i,7j,7k,7l,7m,7n,7o,7p,7q,7r,7s,7t,7u,7w,7x,7y,7z,80,81,82,83,84,85,86,87,89,8a,8b,8c,8d,8e,8f,8h,8i,8k,8n,8o,8q,8t,8u,8v,8x,8y,8z,91,92,93,94,96,97,98,99,9a,9b,9c,9d,9e,9f,9g,9h,9j,9k,9l,9m,9p,9q,9r,9s,9t,9x,9y", "spider:2": "1,2,3,4,5,6,8,a,c,g,i,k,m,n,o,p,q,s,t,u,10,12,13,15,16,17,1b,1c,1f,1g,1i,1j,1l,1m,1n,1o,1q,1r,1v,1z,21,27,28,2b,2h,2i,2l,2m,2n,2o,2p,2q,2r,2u,2v,2w,2x,2y,30,31,32,33,34,35,37,3a,3b,3d,3e,3g,3h,3i,3k,3l,3n,3o,3p,3r,3t,3u,3v,3w,3y,3z,41,42,43,44,49,4a,4b,4e,4g,4h,4i,4j,4k,4m,4n,4p,4q,4r,4s,4t,4v,4w,4x,4y,4z,50,53,55,56,57,59,5a,5c,5d,5f,5i,5j,5k,5l,5m,5n,5p,5q,5r,5s,5t,5v,5z,60,61,62,63,65,66,67,68,69,6c,6d,6e,6g,6i,6k,6n,6o,6q,6r,6t,6u,6v,6x,6y,6z,70,71,72,75,77,79,7b,7c,7e,7f,7g,7i,7j,7o,7p,7q,7r,7s,7v,7w,7x,7y,80,81,82,85,86,87,88"});
+
+/* FreeCell rules: the deal and the automatic safe moves to the foundations. */
+(()=>{const {shuf,deck52,top,red,grab,canPlace,removeCards,flipTop,seqOK,same,pile}=K;
+function freecell(o){
+  const d=shuf(deck52()).map(c=>(c.u=true,c));
+  const G={mode:'freecell',t:[[],[],[],[],[],[],[],[]],cells:[null,null,null,null],f:[[],[],[],[]],moves:0,idle:0};
+  d.forEach((c,k)=>G.t[k%8].push(c));return G;
+}
+function autoSafe(G){ // move cards to foundations when nothing could ever need them
+  let moved=true;const out=[];
+  while(moved){
+    moved=false;
+    const fr=s=>G.f.find(f=>f.length&&f[0].s===s);const lvl=s=>{const f=fr(s);return f?f.length:0};
+    const srcs=[...G.t.map((t,i)=>({p:'t',i})),...G.cells.map((c,i)=>({p:'c',i}))];
+    for(const r of srcs){
+      const g=grab(G,r);if(!g||g.length!==1)continue;const c=g[0];
+      const opp=red(c)?[0,3]:[1,2],safe=c.r<=2||opp.every(s=>lvl(s)>=c.r-1);
+      if(!safe)continue;
+      for(let j=0;j<4;j++)if(canPlace(G,g,{p:'f',i:j})){const cs=removeCards(G,r,1);G.f[j].push(...cs);out.push(cs[0]);moved=true;break}
+      if(moved)break;
+    }
+  }
+  return out;
+}
+
+K.DEAL.freecell=freecell;Object.assign(K,{autoSafe});
+})();
+
+/* FreeCell: everything the app's screens need to know about this game:
+   setup options, rules text, tutorial, table layout, status line and how solver steps become hints. */
+GAMES_UI.freecell={
+  name:'FreeCell',d:'Every card face up. Almost every deal can be won.',opts:{win:[0,1]},def:{win:0},
+  rules:['Goal: move all cards to the four foundations, Ace up to King by suit.','Build down in alternating colors on the table.','The four free cells at the top left each hold one card.','You can move a run as long as there are enough free cells and empty columns to shuffle it across. The game does the shuffling for you.','Any card can go into an empty column.','Cards that are no longer needed on the table move home automatically.'],
+  icon:[{s:3,r:1},{s:2,r:2}],
+  cols:8,
+  wvar:o=>'',           // which setting picks the winnable-deal list
+  sub:G=>'',     // status line under the title
+  variant:g=>'',    // label in your results
+  tut:(C,art)=>[
+    ['The goal','Move every card to the four foundations at the top right, Ace up to King by suit. All cards start face up, so you can plan ahead. Almost every deal can be won.',art([[C(3,1),60,25],[C(3,2),66,31],[C(2,1),150,25]],44,'')],
+    ['Build down, alternate colors','On the table, put a card on one that is one higher and the opposite color.',art([[C(3,10),110,10],[C(2,9),110,40],[C(0,8),110,70]],46,'Black 10, red 9, black 8')],
+    ['Free cells','The four spaces at the top left each hold one card. Park a card there to get at the card under it.',art([[C(1,13),40,25],[C(0,6),100,25]],44,'Two cells in use')],
+    ['Moving runs','You can move a run in one go as long as there are enough free cells and empty columns to shuffle it across. The game does the shuffling for you.',art([[C(0,7),110,10],[C(1,6),110,40],[C(3,5),110,70]],46,'With 2 free cells you can move 3 cards')],
+    ['Cards go home on their own','When a card is no longer needed on the table, it moves to its foundation automatically. Hint explains a good move, and Finish appears when the rest is in order.',art([[C(2,1),70,25],[C(2,2),76,31],[C(2,3),82,37]],44,'')]
+  ],
+  layout({G,K,W,H,gap,cw,ch,X,top,y0,put,slot,fan,slots,drops}){
+    for(let j=0;j<4;j++){slot({p:'c',i:j},X(j),top,'','');if(G.cells[j])put(G.cells[j],X(j),top,{p:'c',i:j},0);drops.push({ref:{p:'c',i:j},x:X(j),y:top,w:cw,h:ch})}
+    for(let j=0;j<4;j++){slot({p:'f',i:j},X(4+j),top,'','A');G.f[j].forEach((c,k)=>put(c,X(4+j),top,{p:'f',i:j},k));drops.push({ref:{p:'f',i:j},x:X(4+j),y:top,w:cw,h:ch})}
+    for(let i=0;i<8;i++){slot({p:'t',i},X(i),y0);fan(G.t[i],i,X(i),y0,{p:'t',i});drops.push({ref:{p:'t',i},x:X(i),y:y0,w:cw,h:H-y0})}
+  },
+  hint(H,x,{K,mv,fs,ccode}){
+    if(x.k==='tf')return{m:mv({p:'t',i:x.i},1,{p:'f',i:fs(K.top(H.t[x.i]))})};
+    if(x.k==='tt')return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})};
+    if(x.k==='tc')return{m:mv({p:'t',i:x.i},1,{p:'c',i:x.j})};
+    if(x.k==='cf')return{m:mv({p:'c',i:x.ci},1,{p:'f',i:fs(H.cells[x.ci])})};
+    if(x.k==='ct')return{m:mv({p:'c',i:x.ci},1,{p:'t',i:x.j})};
+    return null;
+  }
+};
+
+/* freecell solver: finds a winning line when it can see every card. Used for winnable deals, Hint and Rewind. */
+SOLV.freecell=(()=>{const module={};const require=()=>K;
+/* FreeCell solver. Applies the app's automatic "safe" foundation moves after every move. */
+const RK = c => c % 13 + 1, SU = c => (c / 13) | 0, RED = c => { const s = SU(c); return s === 1 || s === 2 };
+const code = c => c.s * 13 + c.r - 1;
+const fits = (c, onto) => RED(c) !== RED(onto) && RK(onto) === RK(c) + 1;
+const clone = S => ({ t: S.t.map(c => c.slice()), cells: S.cells.slice(), f: S.f.slice() });
+
+function auto(S) {
+  let moved = true;
+  while (moved) {
+    moved = false;
+    const ok = c => { const r = RK(c); if (S.f[SU(c)] !== r - 1) return false; const opp = RED(c) ? [0, 3] : [1, 2]; return r <= 2 || opp.every(o => S.f[o] >= r - 1) };
+    for (const t of S.t) if (t.length && ok(t[t.length - 1])) { S.f[SU(t.pop())]++; moved = true }
+    for (let i = 0; i < 4; i++) if (S.cells[i] >= 0 && ok(S.cells[i])) { S.f[SU(S.cells[i])]++; S.cells[i] = -1; moved = true }
+  }
+}
+const maxMove = (S, toEmpty) => { const fc = S.cells.filter(x => x < 0).length, ec = S.t.filter(t => !t.length).length - (toEmpty ? 1 : 0); return (fc + 1) * Math.pow(2, Math.max(0, ec)) };
+function runLen(t) { let n = 1; while (n < t.length && fits(t[t.length - n], t[t.length - n - 1])) n++; return t.length ? n : 0 }
+
+function moves(S) {
+  const out = [];
+  const fe = S.cells.indexOf(-1), ee = S.t.findIndex(t => !t.length);
+  for (let i = 0; i < 8; i++) {
+    const t = S.t[i]; if (!t.length) continue;
+    const c = t[t.length - 1];
+    if (S.f[SU(c)] === RK(c) - 1) out.push({ k: 'tf', i });
+    const rl = runLen(t);
+    for (let j = 0; j < 8; j++) {
+      if (j === i) continue; const d = S.t[j];
+      if (d.length) {
+        const top = d[d.length - 1];
+        for (let n = 1; n <= rl; n++) if (fits(t[t.length - n], top)) { if (n <= maxMove(S, false)) out.push({ k: 'tt', i, j, n }); break }
+      } else if (j === ee) {
+        const mx = Math.min(rl, maxMove(S, true));
+        if (mx === t.length) continue; // whole column into an empty one: pointless
+        out.push({ k: 'tt', i, j, n: mx }); if (mx > 1) out.push({ k: 'tt', i, j, n: 1 });
+      }
+    }
+    if (fe >= 0) out.push({ k: 'tc', i, j: fe });
+  }
+  for (let ci = 0; ci < 4; ci++) {
+    const c = S.cells[ci]; if (c < 0) continue;
+    if (S.f[SU(c)] === RK(c) - 1) out.push({ k: 'cf', ci });
+    for (let j = 0; j < 8; j++) { const d = S.t[j]; if (d.length ? fits(c, d[d.length - 1]) : j === ee) out.push({ k: 'ct', ci, j }) }
+  }
+  return out;
+}
+function apply(S, m) {
+  if (m.k === 'tf') { S.f[SU(S.t[m.i].pop())]++ }
+  else if (m.k === 'tt') { S.t[m.j].push(...S.t[m.i].splice(S.t[m.i].length - m.n, m.n)) }
+  else if (m.k === 'tc') { S.cells[m.j] = S.t[m.i].pop() }
+  else if (m.k === 'cf') { S.f[SU(S.cells[m.ci])]++; S.cells[m.ci] = -1 }
+  else if (m.k === 'ct') { S.t[m.j].push(S.cells[m.ci]); S.cells[m.ci] = -1 }
+  auto(S);
+}
+function score(S) {
+  let s = S.f.reduce((a, b) => a + b, 0) * 10;
+  s += S.cells.filter(x => x < 0).length * 4 + S.t.filter(t => !t.length).length * 8;
+  for (const t of S.t) { // penalise low cards buried under higher ones
+    for (let k = 0; k < t.length; k++) { const c = t[k]; const need = RK(c) - S.f[SU(c)]; if (need <= 3) s -= (t.length - 1 - k) * (4 - need) }
+    s += runLen(t);
+  }
+  return s;
+}
+const key = S => S.t.map(t => String.fromCharCode(...t.map(x => x + 48))).sort().join('|') + '/' + S.cells.filter(x => x >= 0).sort((a, b) => a - b).join(',') + '/' + S.f.join(',');
+
+function solve(G, limit = 100000) {
+  const S0 = { t: G.t.map(t => t.map(code)), cells: G.cells.map(c => c ? code(c) : -1), f: [0, 1, 2, 3].map(s => { const f = G.f.find(f => f.length && f[0].s === s); return f ? f.length : 0 }) };
+
+  const seen = new Set(); let nodes = 0, result = null;
+  const path = [];
+  function dfs(S) {
+    if (S.f.every(x => x === 13)) { result = path.slice(); return true }
+    if (++nodes > limit || path.length > 220) return false;
+    const k = key(S); if (seen.has(k)) return false; seen.add(k);
+    const kids = moves(S).map(m => { const S2 = clone(S); apply(S2, m); return { m, S2, sc: score(S2) } }).sort((a, b) => b.sc - a.sc);
+    for (const c of kids) { path.push(c.m); if (dfs(c.S2)) return true; path.pop(); if (nodes > limit) return false }
+    return false;
+  }
+  dfs(S0);
+  return { ok: !!result, path: result, nodes };
+}
+function replay(K, G, path) {
+
+  const fslot = c => { for (let j = 0; j < 4; j++) if (K.canPlace(G, [c], { p: 'f', i: j })) return j; return -1 };
+  for (const m of path) {
+    let from, n = 1, to;
+    if (m.k === 'tf') { from = { p: 't', i: m.i }; const t = G.t[m.i]; to = { p: 'f', i: fslot(t[t.length - 1]) } }
+    else if (m.k === 'tt') { from = { p: 't', i: m.i }; n = m.n; to = { p: 't', i: m.j } }
+    else if (m.k === 'tc') { from = { p: 't', i: m.i }; to = { p: 'c', i: m.j } }
+    else if (m.k === 'cf') { from = { p: 'c', i: m.ci }; to = { p: 'f', i: fslot(G.cells[m.ci]) } }
+    else { from = { p: 'c', i: m.ci }; to = { p: 't', i: m.j } }
+    const g = from.p === 't' ? K.grab(G, from, G.t[from.i].length - n) : K.grab(G, from);
+    if (!g || g.length !== n || to.i < 0 || !K.canPlace(G, g, to)) return false;
+    K.move(G, { from, n, to });
+  }
+  return K.won(G);
+}
+module.exports = { solve, replay };
+
+return module.exports})();
+
+/* freecell: deals a solver has beaten (seed numbers in base 36), each confirmed by replaying the win. Ratings: % of 8 games won by a player that can't peek. Generated by build2.py. */
+Object.assign(WIN,{"freecell:": "1,3,4,5,a,b,d,e,f,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,z,10,11,12,13,14,15,16,17,18,1b,1c,1d,1e,1f,1g,1h,1i,1j,1k,1l,1m,1n,1p,1q,1r,1t,1u,1v,1w,1x,1y,1z,20,22,23,24,25,26,27,28,29,2a,2b,2c,2e,2f,2g,2h,2i,2j,2k,2l,2m,2n,2o,2p,2q,2r,2s,2t,2u,2v,2w,2x,2y,2z,30,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,3g,3i,3j,3l,3m,3n,3o,3p,3q,3r,3s,3t,3u,3v,3w,3x,3z,40,41,42,43,44,45,46,47,48,4a,4b,4d,4e,4f,4g,4k,4l,4m,4n,4o,4p,4q,4r,4s,4t,4u,4v,4w,4x,4y,4z,51,53,54,55,56,57,58,5c,5d,5e,5f,5i,5j,5k,5l,5m,5n,5o,5p,5q,5r,5s,5t,5u,5w,5x,5y,5z,60,62,63,64,65,66,67,69,6a,6b,6c,6d,6e,6f,6g,6h,6i,6j,6k,6l,6m,6n,6o,6p,6q,6s,6t,6u,6v,6w,6x,6y,6z,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7g,7i,7j,7k,7l,7m,7n,7o,7p,7q,7r,7s,7t,7u,7v,7w,7x,7y,7z,80,81,82,83,84,85,86,88,89,8a,8b,8c,8d,8e,8f,8h,8i,8j,8k,8l,8m,8n,8o,8p,8q,8r,8t,8u,8v,8w,8x,8y,8z,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,9g,9h,9i,9j,9k,9l,9m,9n,9o,9p,9q,9r,9s,9t,9u,9v,9w,9x,9y,9z,a0,a1,a2,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,ag,ah,ai,aj,ak,al,am,an,ao,ap,aq,ar,as,at,au,av,aw,ax,ay,az,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bc,bd,be,bf,bg,bh,bi,bj,bk,bl,bm,bn,bo,bq,br,bs,bt,bu,bv,bw,bx,by,bz,c0,c1,c2,c4,c5,c6,c7,c8,ca,cb,cc,ce,cf,cg,ch,ci,cj,ck,cl,cm,cn,co,cp,cq,cr,cs,ct,cu,cv,cw,cy,cz,d1,d2,d3,d4,d5,d6,d7,d8,da,db,dc,dd,de,df,dg,dh,di,dj,dk,dl,dm,dn,do,dp,dq,dr,ds,dt,du,dv,dw,dx,dy,dz,e0,e1,e2,e3,e4,e5,e6,e8,e9,ea,eb,ec,ed,ee,ef,eg,eh,ei,ej,ek,el,em,en,eo,ep,er,es,eu,ev,ew,ex,ey,ez,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fb,fc,fd,ff,fg,fh,fi,fj,fk,fl,fm,fn,fo,fp,fq,fr,fs,ft,fv,fw,fx,fy,fz,g0,g1,g2,g3,g4,g5,g6,g7,g9,ga,gb,gd,ge,gf,gg,gh,gi,gj,gk,gl,gm,gn,go,gp,gq,gr,gs,gt,gu,gv,gw,gx,gy,gz,h0,h1,h2,h3,h4,h5,h6,h7,h8,h9,ha,hb,hc,hd,he,hf,hg,hh,hi,hj,hk,hl,hm,hn,ho,hp,hq,hr,hs,ht,hu,hv,hw,hx,hy,hz,i0,i1,i2,i3,i4,i6,i7,i8,i9,ia,ic,id,ie,if,ig,ih,ii,ij,ik,il,im,in,io,ip,iq,ir,is,it,iu,iv,iw,ix,iy,iz,j0,j1,j2,j3,j5,j6,j7,j9,ja,jb,jc,jd,je,jf,jg,ji,jj,jk,jm,jn,jo,jp,jq,jr,jt,ju,jv,jw,jx,jy,jz,k0,k1,k3,k4,k5,k6,k7,k8,k9,ka,kb,kc,kd,ke,kf,kg,kh,ki,kj,kk,kl,km,kn,ko,kp,kq,kr,ks,ku,kw,kx,ky,kz,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,la,lb,lc,ld,lf,lg,lh,li,lj,lk,ll,lm,ln,lo,lp,lq,lr,ls,lt,lu,lv,lw,lx,ly,lz,m0,m1,m2,m3,m4,m5,m6,m7,m8,m9,ma,mb,mc,md,me,mf,mg,mh,mi,mj,mk,mm,mn,mo,mp,mq,ms,mu,mv,mw,mx,my,mz,n0,n1,n2,n4,n6,n7,n9,na,nb,nc,ne,nf,nh,ni,nj,nk,nl,nm,nn,no,np,nq,nr,ns,nt,nu,nv,nw,nx,ny,nz,o0,o1,o2,o3,o4,o5,o6,o8,o9,ob,oc,od,oe,of,og,oh,oi,ok,ol,om,on,oo,op,oq,or,os,ot,ou,ov,ow,ox,oy,p0,p1,p2,p3,p5,p6,p7,p8,pa,pb,pc,pd,pe,pf,pg,ph,pj,pk,pl,pm,pn,po,pp,pq,pr,ps,pt,pu,pv,pw,py,pz,q0,q1,q2,q3,q4,q5,q6,q7,q8,q9,qa,qb,qc,qd,qe,qi,qk,qm,qn,qo,qp,qq,qr,qs,qu,qx,qy,qz,r0,r1,r3,r4,r5,r6,r7,r8,r9,ra,rb,rc,rd,re,rf,rg,rh,ri,rj,rk,rl,rm,rn,rp,rr,rs,rt,ru,rv,rw,rx,ry,rz,s0,s1,s2,s3,s4,s5,s6,s7,s9,sa,sb,sc,sd,se,sf,sh,si,sj,sk,sl,sm,sn,so,sp,sq,sr,ss,st,su,sw,sx,sy,sz,t0,t1,t2,t3,t5,t6,t7,t9,ta,tb,tc,td,te,tf,th,ti,tj,tk,tl,tm,tn,to,tp,tq,tr,ts,tu,tv,tw,tx,ty,tz,u1,u2,u3,u4,u5,u6,u7,u8,u9,ua,ub,uc,ud,ue,ug,uh,ui,uk,ul,um,un,uo,up"});
+
+/* Pyramid rules: the deal, which cards are free, pairing to 13, and the stock. */
+(()=>{const {shuf,deck52,top,red,grab,canPlace,removeCards,flipTop,seqOK,same,pile}=K;
+const PY_ROW=i=>{let r=0;while((r+1)*(r+2)/2<=i)r++;return r};
+const pyKids=i=>{const r=PY_ROW(i),c=i-r*(r+1)/2;if(r===6)return[];const b=(r+1)*(r+2)/2;return[b+c,b+c+1]};
+function pyramid(o){
+  const d=shuf(deck52()),G={mode:'pyramid',py:d.splice(0,28).map(c=>(c.u=true,c)),stock:d,waste:[],out:[],passes:0,maxPasses:o.recycles==null?2:o.recycles,moves:0,idle:0};
+  return G;
+}
+const pyFree=(G,i)=>!!G.py[i]&&pyKids(i).every(k=>!G.py[k]);
+const val=c=>c.r;
+function pyRefCard(G,ref){if(ref.p==='py')return pyFree(G,ref.i)?G.py[ref.i]:null;if(ref.p==='w')return top(G.waste)||null;return null}
+function pyCanPair(G,a,b){
+  const x=pyRefCard(G,a);if(!x)return false;
+  if(!b)return x.r===13;
+  if(same(a,b))return false;const y=pyRefCard(G,b);if(!y)return false;
+  if(a.p==='py'&&b.p==='py'&&(pyKids(a.i).includes(b.i)||pyKids(b.i).includes(a.i)))return false;
+  return x.r+y.r===13;
+}
+function pyRemove(G,a,b){
+  const take=r=>{if(r.p==='py'){const c=G.py[r.i];G.py[r.i]=null;return c}return G.waste.pop()};
+  const cs=[take(a)];if(b)cs.push(take(b));G.out.push(...cs);G.moves++;G.idle=0;return cs;
+}
+function pyDraw(G){
+  if(G.stock.length){const c=G.stock.pop();c.u=true;G.waste.push(c);G.moves++;return{drew:1}}
+  if(G.waste.length&&G.passes<G.maxPasses){G.stock=G.waste.reverse().map(c=>(c.u=false,c));G.waste=[];G.passes++;G.idle++;G.moves++;return{recycled:true}}
+  return null;
+}
+const pyCanDraw=G=>G.stock.length>0||(G.waste.length>0&&G.passes<G.maxPasses);
+
+K.DEAL.pyramid=pyramid;Object.assign(K,{PY_ROW,pyKids,pyFree,pyRefCard,pyCanPair,pyRemove,pyDraw,pyCanDraw});
+})();
+
+/* Pyramid: everything the app's screens need to know about this game:
+   setup options, rules text, tutorial, table layout, status line and how solver steps become hints. */
+GAMES_UI.pyramid={
+  name:'Pyramid',d:'Remove pairs of cards that add up to 13.',opts:{recycles:[2,0],win:[0,1],lvl:[0,1,2,3]},def:{recycles:2,win:0,lvl:0},
+  rules:['Goal: clear the pyramid by removing pairs of cards that add up to 13.','Number cards count their value. Ace is 1, Jack 11, Queen 12. A King is 13 and goes on its own.','A pyramid card can be used once both cards covering it are gone.','Tap the stock to turn over a card. The top card of the waste pile can be paired too.','You can go back through the stock as many times as the setting allows.'],
+  icon:[{s:1,r:6},{s:0,r:7}],
+  cols:7,
+  fit:(cw,gap,H)=>{const need=c=>c*1.42*(1+6*.5)+c*1.42+gap*3+22;while(cw>24&&need(cw)>H)cw-=1;return cw},
+  wvar:o=>o.recycles,           // which setting picks the winnable-deal list
+  sub:G=>`${G.py.filter(Boolean).length} left`,     // status line under the title
+  variant:g=>'',    // label in your results
+  tut:(C,art)=>[
+    ['The goal','Clear the pyramid by removing pairs of cards that add up to 13.',art([[C(1,6),90,20],[C(0,7),140,20]],46,'6 + 7 = 13')],
+    ['Card values','Number cards count their value. Ace is 1, Jack 11, Queen 12. A King is 13 all by itself, so tap it to remove it.',art([[C(2,1),50,20],[C(3,12),100,20],[C(0,11),160,20],[C(1,2),210,20]],40,'A + Q = 13, J + 2 = 13')],
+    ['Uncovered cards only','A card can be used once both cards overlapping it from below are gone. Tap two cards to pair them, or drag one onto the other.',art([[C(0,9),117,10],[C(1,5),95,38],[C(3,8),139,38]],44,'Clear the 5 and 8 to free the 9')],
+    ['The stock','Tap the stock to turn over a card. The top card of the waste pile can pair with a pyramid card. You can go through the stock again as many times as the setting allows.',art([[C(0,1,false),70,25],[C(1,9),130,25]],44,'')],
+    ['Hints','Stuck? Hint shows a pair and says why it works.',art([[C(2,10),90,25,'hl'],[C(3,3),140,25,'hl']],44,'10 + 3 = 13')]
+  ],
+  layout({G,K,W,H,gap,cw,ch,X,top,y0,put,slot,fan,slots,drops}){
+    const cx=W/2,rowH=ch*.5;
+    for(let i=0;i<28;i++){const c=G.py[i];if(!c)continue;const r=K.PY_ROW(i),cc=i-r*(r+1)/2;put(c,cx-cw/2+(cc-r/2)*(cw+gap),top+r*rowH,{p:'py',i},0)}
+    const by=top+6*rowH+ch+gap*2+4;
+    slot({p:'s'},cx-cw*1.5-gap,by,'stock',G.stock.length?'':(G.passes<G.maxPasses&&G.waste.length?'<svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:rgba(255,255,255,.45);stroke-width:2"><path d="M20 11a8 8 0 1 0-2.3 5.6"/><path d="M20 4v7h-7"/></svg>':''));
+    G.stock.forEach((c,k)=>put(c,cx-cw*1.5-gap+Math.min(k,3)*.6,by-Math.min(k,3)*.6,{p:'s'},k));
+    slot({p:'w'},cx-cw/2,by);G.waste.forEach((c,k)=>put(c,cx-cw/2,by,{p:'w'},k));
+    slot({p:'o'},cx+cw*.5+gap,by,'','');G.out.forEach((c,k)=>put(c,cx+cw*.5+gap+Math.min(k,8)*1.2,by,{p:'o'},k));
+    slots.push({ref:{p:'lab'},x:cx-cw*1.5-gap,y:by+ch+3,cls:'lab',inner:`${G.stock.length} left${G.maxPasses?` · ${G.maxPasses-G.passes} redeal${G.maxPasses-G.passes===1?'':'s'}`:''}`});
+  },
+  hint(H,x,{K,mv,fs,ccode}){
+    if(x.k==='draw')return{m:{k:'draw'}};const ref=v=>v==='w'?{p:'w'}:{p:'py',i:v};return{m:{k:'pair',a:ref(x.a),b:x.b==null?null:ref(x.b)}}
+    return null;
+  }
+};
+
+/* pyramid solver: finds a winning line when it can see every card. Used for winnable deals, Hint and Rewind. */
+SOLV.pyramid=(()=>{const module={};const require=()=>K;
+/* Pyramid solver: all pyramid cards are visible; the solver also knows the stock order. */
+const K0 = require('../core.js');
+function solve(G, limit = 500000) {
+  const py = G.py.map(c => c ? c.r : 0), T = G.waste.map(c => c.r).concat(G.stock.slice().reverse().map(c => c.r)), maxP = G.maxPasses;
+  let mask0 = 0; G.py.forEach((c, i) => { if (!c) mask0 |= 1 << i });
+  const kids = []; for (let i = 0; i < 28; i++) kids.push(K0.pyKids(i));
+  const free = (mask, i) => !(mask >> i & 1) && kids[i].every(k => mask >> k & 1);
+  const FULL = (1 << 28) - 1, seen = new Set(); let nodes = 0, result = null;
+  // talon state: tm = bitmask of removed talon cards (by original index), p = original index of waste top or -1
+  const live = (tm) => { const a = []; for (let i = 0; i < T.length; i++) if (!(tm >> i & 1)) a.push(i); return a };
+  function dfs(mask, tm, p, passes, path) {
+    if (mask === FULL) { result = path; return true }
+    if (++nodes > limit) return false;
+    const k = mask + ',' + tm + ',' + p + ',' + passes; if (seen.has(k)) return false; seen.add(k);
+    const fr = []; for (let i = 0; i < 28; i++) if (free(mask, i)) fr.push(i);
+    const L = live(tm), wi = p >= 0 ? p : -1, w = wi >= 0 ? T[wi] : 0;
+    const prevOf = (tm2, idx) => { let q = -1; for (let i = 0; i < idx; i++) if (!(tm2 >> i & 1)) q = i; return q };
+    const ms = [];
+    // kings first (always safe), then pyramid pairs, then pairs with the waste, then draw
+    for (const i of fr) if (py[i] === 13) ms.push({ a: i, b: null });
+    if (w === 13) ms.push({ a: 'w', b: null });
+    for (let x = 0; x < fr.length; x++) for (let y = x + 1; y < fr.length; y++) if (py[fr[x]] + py[fr[y]] === 13) ms.push({ a: fr[x], b: fr[y] });
+    if (wi >= 0) for (const i of fr) if (py[i] + w === 13) ms.push({ a: i, b: 'w' });
+    if (ms.length && ms[0].b === null) { // a king can always be removed straight away
+      const m = ms[0];
+      if (m.a === 'w') return dfs(mask, tm | 1 << wi, prevOf(tm, wi), passes, path.concat([{ k: 'pair', a: 'w', b: null }]));
+      return dfs(mask | 1 << m.a, tm, p, passes, path.concat([{ k: 'pair', a: m.a, b: null }]));
+    }
+    for (const m of ms) {
+      let nm = mask, ntm = tm, np = p;
+      if (m.a !== 'w') nm |= 1 << m.a;
+      if (m.b === 'w') { ntm |= 1 << wi; np = prevOf(tm, wi) } else nm |= 1 << m.b;
+      if (dfs(nm, ntm, np, passes, path.concat([{ k: 'pair', a: m.a, b: m.b }]))) return true;
+      if (nodes > limit) return false;
+    }
+    // draw
+    const pos = L.indexOf(p); // -1 if waste empty
+    if (pos < L.length - 1) { if (dfs(mask, tm, L[pos + 1], passes, path.concat([{ k: 'draw' }]))) return true }
+    else if (L.length && passes < maxP) { if (dfs(mask, tm, -1, passes + 1, path.concat([{ k: 'draw' }]))) return true }
+    return false;
+  }
+  dfs(mask0, 0, G.waste.length - 1, G.passes || 0, []);
+  return { ok: !!result, path: result, nodes };
+}
+function replay(K, G, path) {
+  for (const m of path) {
+    if (m.k === 'draw') { if (!K.pyCanDraw(G)) return false; K.draw(G); continue }
+    const ref = x => x === 'w' ? { p: 'w' } : { p: 'py', i: x };
+    const a = ref(m.a), b = m.b == null ? null : ref(m.b);
+    if (!K.pyCanPair(G, a, b)) return false;
+    K.pyRemove(G, a, b);
+  }
+  return K.won(G);
+}
+module.exports = { solve, replay };
+
+return module.exports})();
+
+/* pyramid: deals a solver has beaten (seed numbers in base 36), each confirmed by replaying the win. Ratings: % of 8 games won by a player that can't peek. Generated by build2.py. */
+Object.assign(WIN,{"pyramid:2": "3,7,8,c,d,e,f,g,k,l,o,r,s,t,x,y,z,10,11,13,15,16,17,1b,1c,1f,1g,1h,1i,1j,1k,1l,1n,1p,1q,1s,1v,1w,1x,1y,1z,20,21,22,24,25,27,29,2a,2b,2c,2e,2f,2j,2l,2m,2q,2s,2t,2u,2v,2w,2y,30,32,36,38,39,3h,3l,3m,3n,3o,3q,3r,3u,3v,3w,3x,3y,3z,40,41,43,44,45,46,47,48,4a,4b,4c,4g,4h,4i,4k,4o,4p,4q,4r,4s,4u,4w,4x,4z,50,55,57,59,5b,5e,5f,5g,5h,5i,5j,5k,5l,5n,5s,5t,5u,5x,5y,60,61,62,63,65,66,6b,6c,6d,6e,6g,6i,6l,6q,6r,6s,6t,6u,6w,6x,6z,71,73,74,75,76,77,79,7a,7b,7d,7e,7f,7g,7i,7j,7k,7l,7n,7o,7p,7q,7t,7u,7v,7w,7y,7z,81,82,83,84,85,88,8a,8b,8d,8f,8g,8h,8i,8j,8l,8p,8u,8v,8w,8x,90,93,95,96,97,98,9a,9b,9c,9d,9f,9g,9h,9i,9j,9k,9l,9m,9n,9o,9p,9s,9t,9u,9v,9x,9z,a0,a1,a2,a3,a5,a8,aa,ad,ae,af,ah,ai,ak,an,ao,ap,aq,at,au,av,ax,ay,az,b1,b2,b4,b5,b7,b9,ba,bb,bd,bf,bg,bj,bl,bn,bo,bp,bq,bs,bt,bu,bv,bw,bx,by,c0,c4,c5,c6,c8,cc,cd,cg,ch,cj,ck,cl,cq,cr,cs,cv,cy,cz,d0,d3,d5,d7,d9,db,dc,de,dg,dh,di,dj,dm,dp,dq,dr,dt,dy,dz,e0,e1,e3,e4,e5,e6,e7,e9,ea,ed,ee,ei,el,eo,es,ev,ew,ez,f0,f1,f4,f5,f8,f9,fb,fc,fd,fe,ff,fg,fl,fp,fq,fr,ft,fv,fw,fx,fy,fz,g0,g1,g2,g3,g6,gb,gc,gg,gj,gk,gl,gm,go,gq,gt,gv,gw,gy,h0,h2,h3,h4,h6,h8,h9,ha,hb,hc,he,hg,hi,hl,hn,ho,hp,hq,hr,hu,hv,hw,hy,i2,i3,i6,i7,i8,i9,ib,id,ie,if,ig,ih,ii,ij,ik,il,im,io,ip,is,it,iy,j1,j2,j6,j8,ja,jd,jf,jg,jh,jj,jo,jp,jq,jr,js,jt,ju,jv,jx,k1,k2,k4,k5,k6,k7,k8,k9,ka,kb,kc,kd,ke,kf,kg,kh,kk,kl,km,kn,ko,kp,kq,kt,kv,kw,kx,ky,l1,l3,l4,l6,l7,la,lb,lc,lg,li,ll,lm,ln,lo,lq,lr,ls,lt,lv,lw,m1,m2,m3,m5,m9,ma,mc,md,mf,mh,mj,ml,mm,mn,mo,mp,ms,mu,mz,n0,n2,n3,n4,n7,n8,na,nb,nc,nd,ne,nf,ng,nh,ni,nl,nm,nn,no,np,nq,nr,ns,nt,nu,nv,nw,nx,ny,o0,o1,o2,o4,o5,o6,o8,o9,oa,oc,od,of,og,oh,oi,oj,ol,om,on,oo,oq,ot,ov,ow,oy,oz,p1,p2,p3,p4,p5,p6,p7,pa,pb,pc,pd,pf,pj,pk,pm,pn,pp,pq,pr,ps,pt,pu,pv,pw,pz,q3,q4,q5,q6,q8,q9,qa,qd,qe,qh,qi,qk,qm,qn,qo,qp,qr,qs,qt,qu,qw,qx,qz,r0,r1,r5,r6,r7", "pyramid:0": "1q,2s,3n,3x,4o,4s,55,60,65,6s,6w,7u,98,af,ak,b4,cs,cv,d0,d3,d9,dj,dm,dv,e3,ea,fp,hv,ip,l1,lb,m1,m9,ma,n4,nv,rf,s5,vb,w9,10t,12i,12k,135,148,14f,14t,16h,16r,177,18h,1a7,1ae,1ak,1bz,1ch,1ck,1eq,1fa,1il,1iw,1ji,1jo,1k4,1li,1ll,1ls,1m5,1o9,1oa,1oc,1ok,1ou,1pf,1pl,1pq,1pt,1pz,1qy,1rb,1s6,1sc,1t9,1tn,1ul,1uv,1v7,1vs,1vv,1w2,1wr,1xb,1xt,1yd,1yx,1za,1zh,21g,228,229,22t,23b,23k,23v,23x,254,25y,264,266,26g,27x,28e,29c,29g,2a9,2b6,2bv,2ch,2do,2dx,2e9,2ef,2ex,2fd,2fu,2h8,2jl,2k1,2k5,2m6,2mi,2mn,2n4,2na,2ow,2p2,2pf,2qb,2qy,2r9,2rq,2s0,2sc,2se,2ss,2td,2u2,2uc,2ug,2uj,2uv,2xd,2xs,2y4,2yn,2z4,302,30a,30c,31a,31v,324,328,32n,32w,33b,33u,34e,350,352,35r,360,37m,38d,38n,38v,3ah,3bg,3dn,3e5,3fm,3h0,3h3,3ha,3ik,3j0,3j9,3l6,3na,3nv,3o3,3pb,3py,3qj,3r1,3rx,3sg,3su,3uj"});
+Object.assign(RATE,{"pyramid:2":{"3":13,"7":100,"8":100,"12":100,"13":100,"14":100,"15":100,"16":100,"20":100,"21":75,"24":0,"27":100,"28":100,"29":100,"33":100,"34":100,"35":100,"36":100,"37":100,"39":0,"41":100,"42":100,"43":100,"47":100,"48":100,"51":100,"52":100,"53":100,"54":100,"55":100,"56":100,"57":100,"59":0,"61":100,"62":100,"64":100,"67":100,"68":100,"69":88,"70":100,"71":0,"72":100,"73":100,"74":100,"76":100,"77":13,"79":100,"81":0,"82":100,"83":100,"84":100,"86":100,"87":100,"91":100,"93":100,"94":100,"98":100,"100":100,"101":100,"102":100,"103":100,"104":100,"106":100,"108":100,"110":100,"114":0,"116":100,"117":100,"125":100,"129":0,"130":100,"131":100,"132":100,"134":13,"135":100,"138":100,"139":100,"140":100,"141":100,"142":100,"143":100,"144":100,"145":100,"147":100,"148":38,"149":0,"150":100,"151":100,"152":100,"154":100,"155":75,"156":100,"160":100,"161":100,"162":100,"164":100,"168":100,"169":100,"170":0,"171":100,"172":100,"174":13,"176":0,"177":100,"179":13,"180":0,"185":100,"187":100,"189":100,"191":100,"194":100,"195":100,"196":100,"197":100,"198":100,"199":100,"200":100,"201":100,"203":100,"208":100,"209":100,"210":100,"213":100,"214":0,"216":100,"217":100,"218":0,"219":100,"221":100,"222":100,"227":50,"228":100,"229":100,"230":13,"232":100,"234":100,"237":100,"242":100,"243":88,"244":100,"245":100,"246":100,"248":100,"249":100,"251":100,"253":100,"255":13,"256":100,"257":100,"258":100,"259":100,"261":100,"262":100,"263":100,"265":100,"266":100,"267":100,"268":0,"270":100,"271":100,"272":100,"273":100,"275":100,"276":88,"277":100,"278":100,"281":0,"282":100,"283":0,"284":100,"286":88,"287":100,"289":88,"290":100,"291":100,"292":100,"293":100,"296":100,"298":100,"299":100,"301":100,"303":100,"304":100,"305":0,"306":100,"307":100,"309":0,"313":100,"318":100,"319":25,"320":100,"321":100,"324":100,"327":100,"329":13,"330":100,"331":100,"332":100,"334":100,"335":100,"336":100,"337":100,"339":100,"340":100,"341":100,"342":100,"343":88,"344":100,"345":100,"346":0,"347":100,"348":100,"349":100,"352":100,"353":100,"354":0,"355":100,"357":100,"359":63,"360":100,"361":100,"362":100,"363":100,"365":100,"368":100,"370":100,"373":100,"374":0,"375":100,"377":100,"378":100,"380":100,"383":100,"384":100,"385":0,"386":100,"389":0,"390":100,"391":100,"393":100,"394":100,"395":0,"397":100,"398":100,"400":100,"401":0,"403":100,"405":100,"406":100,"407":13,"409":0,"411":100,"412":100,"415":0,"417":100,"419":100,"420":0,"421":100,"422":100,"424":100,"425":100,"426":100,"427":50,"428":100,"429":0,"430":100,"432":0,"436":100,"437":100,"438":100,"440":75,"444":100,"445":100,"448":100,"449":100,"451":100,"452":100,"453":100,"458":88,"459":100,"460":100,"463":100,"466":100,"467":100,"468":100,"471":100,"473":100,"475":100,"477":100,"479":100,"480":100,"482":100,"484":100,"485":75,"486":0,"487":88,"490":0,"493":100,"494":0,"495":100,"497":100,"502":0,"503":100,"504":100,"505":100,"507":100,"508":100,"509":13,"510":100,"511":100,"513":100,"514":100,"517":100,"518":100,"522":100,"525":100,"528":100,"532":100,"535":100,"536":50,"539":100,"540":100,"541":38,"544":100,"545":100,"548":100,"549":100,"551":0,"552":100,"553":100,"554":100,"555":100,"556":0,"561":100,"565":100,"566":0,"567":100,"569":100,"571":100,"572":100,"573":100,"574":100,"575":0,"576":100,"577":100,"578":100,"579":0,"582":100,"587":100,"588":100,"592":25,"595":0,"596":100,"597":100,"598":13,"600":100,"602":100,"605":100,"607":100,"608":100,"610":100,"612":100,"614":100,"615":100,"616":100,"618":100,"620":100,"621":100,"622":100,"623":100,"624":100,"626":100,"628":100,"630":100,"633":100,"635":100,"636":100,"637":100,"638":100,"639":100,"642":100,"643":100,"644":88,"646":100,"650":100,"651":13,"654":0,"655":100,"656":100,"657":100,"659":100,"661":63,"662":100,"663":100,"664":0,"665":100,"666":100,"667":100,"668":63,"669":100,"670":100,"672":100,"673":100,"676":100,"677":100,"682":100,"685":100,"686":100,"690":100,"692":100,"694":100,"697":100,"699":100,"700":100,"701":100,"703":100,"708":100,"709":100,"710":100,"711":100,"712":100,"713":100,"714":13,"715":100,"717":100,"721":100,"722":100,"724":25,"725":100,"726":100,"727":100,"728":100,"729":100,"730":0,"731":100,"732":100,"733":100,"734":100,"735":100,"736":100,"737":88,"740":100,"741":0,"742":100,"743":100,"744":100,"745":100,"746":100,"749":0,"751":0,"752":100,"753":100,"754":100,"757":100,"759":0,"760":100,"762":100,"763":100,"766":100,"767":100,"768":25,"772":100,"774":100,"777":100,"778":75,"779":0,"780":100,"782":100,"783":13,"784":100,"785":100,"787":100,"788":100,"793":100,"794":0,"795":100,"797":100,"801":100,"802":100,"804":50,"805":0,"807":100,"809":100,"811":100,"813":100,"814":100,"815":100,"816":100,"817":0,"820":100,"822":100,"827":100,"828":100,"830":100,"831":100,"832":100,"835":100,"836":100,"838":75,"839":100,"840":100,"841":100,"842":100,"843":75,"844":100,"845":100,"846":100,"849":13,"850":100,"851":100,"852":100,"853":100,"854":100,"855":100,"856":100,"857":100,"858":100,"859":100,"860":100,"861":100,"862":0,"864":100,"865":100,"866":100,"868":100,"869":0,"870":100,"872":100,"873":100,"874":88,"876":100,"877":100,"879":100,"880":100,"881":100,"882":100,"883":100,"885":100,"886":100,"887":100,"888":100,"890":100,"893":100,"895":100,"896":100,"898":100,"899":100,"901":100,"902":100,"903":0,"904":100,"905":100,"906":100,"907":100,"910":100,"911":100,"912":0,"913":0,"915":100,"919":100,"920":100,"922":100,"923":100,"925":100,"926":0,"927":0,"928":88,"929":100,"930":25,"931":0,"932":100,"935":100,"939":100,"940":100,"941":100,"942":100,"944":100,"945":100,"946":100,"949":100,"950":100,"953":100,"954":0,"956":100,"958":100,"959":100,"960":100,"961":100,"963":38,"964":100,"965":100,"966":100,"968":100,"969":100,"971":88,"972":100,"973":0,"977":100,"978":100,"979":100},"pyramid:0":{"62":100,"100":50,"131":25,"141":0,"168":0,"172":0,"185":0,"216":0,"221":0,"244":88,"248":0,"282":0,"332":63,"375":13,"380":13,"400":100,"460":0,"463":0,"468":0,"471":63,"477":0,"487":0,"490":0,"499":0,"507":38,"514":0,"565":0,"643":88,"673":0,"757":0,"767":88,"793":0,"801":100,"802":0,"832":0,"859":0,"987":0,"1013":0,"1127":0,"1161":13,"1325":0,"1386":100,"1388":0,"1409":0,"1448":50,"1455":0,"1469":0,"1529":0,"1539":0,"1555":0,"1601":0,"1663":25,"1670":0,"1676":0,"1727":0,"1745":13,"1748":0,"1826":0,"1846":0,"1965":0,"1976":50,"1998":100,"2004":13,"2020":0,"2070":0,"2073":0,"2080":100,"2093":0,"2169":0,"2170":100,"2172":0,"2180":100,"2190":100,"2211":100,"2217":0,"2222":0,"2225":100,"2231":0,"2266":0,"2279":0,"2310":0,"2316":0,"2349":0,"2363":63,"2397":0,"2407":0,"2419":0,"2440":0,"2443":0,"2450":0,"2475":0,"2495":100,"2513":0,"2533":0,"2553":25,"2566":25,"2573":0,"2644":13,"2672":0,"2673":0,"2693":0,"2711":0,"2720":0,"2731":38,"2733":0,"2776":0,"2806":0,"2812":0,"2814":0,"2824":13,"2877":0,"2894":0,"2928":100,"2932":0,"2961":0,"2994":75,"3019":0,"3041":0,"3084":88,"3093":0,"3105":13,"3111":100,"3129":0,"3145":38,"3162":25,"3212":0,"3297":0,"3313":0,"3317":0,"3390":25,"3402":0,"3407":0,"3424":0,"3430":0,"3488":0,"3494":0,"3507":0,"3539":0,"3562":0,"3573":0,"3590":100,"3600":13,"3612":100,"3614":0,"3628":0,"3649":0,"3674":0,"3684":50,"3688":0,"3691":0,"3703":13,"3793":0,"3808":0,"3820":100,"3839":0,"3856":0,"3890":88,"3898":0,"3900":0,"3934":0,"3955":0,"3964":0,"3968":0,"3983":0,"3992":0,"4007":0,"4026":50,"4046":0,"4068":100,"4070":0,"4095":0,"4104":88,"4162":0,"4189":0,"4199":0,"4207":13,"4265":63,"4300":25,"4379":0,"4397":0,"4450":100,"4500":0,"4503":13,"4510":100,"4556":0,"4572":100,"4581":0,"4650":0,"4726":25,"4747":0,"4755":0,"4799":0,"4822":0,"4843":100,"4861":0,"4893":0,"4912":100,"4926":0,"4987":100}});
+
+/* Small helpers and saved settings shared by every screen. */
 const $=id=>document.getElementById(id);
 const fmt=t=>{const h=(t/3600)|0,m=((t%3600)/60)|0,s=t%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0')};
 const gid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
@@ -950,6 +1132,7 @@ let SO={sfx:true,music:true,vol:.5,mute:false};try{Object.assign(SO,JSON.parse(l
 const saveOPT=()=>{try{localStorage.setItem('sol-style-v1',JSON.stringify(OPT))}catch(e){}};
 const saveSO=()=>{try{localStorage.setItem('sol-sound-v1',JSON.stringify(SO))}catch(e){}};
 const SND_STYLE='cafe';
+
 /* ---------- sound: synthesized with Web Audio, no files. Needs a global SO = {sfx,music,vol,mute} and saveSO() ---------- */
 const SND=((STYLE)=>{
   let ac=null,master,sfx,mus,noiseBuf,timer=null,nextT=0,step=0,walk=4;
@@ -1040,6 +1223,8 @@ const SND=((STYLE)=>{
   return api;
 })(SND_STYLE);
 
+/* The app: home, setup, table, moves, hints, rewind, tutorials, style and results.
+   Game-specific parts come from games/<name>/screen.js through MODES. */
 const TABLES={jade:['Jade','#1d6a4b','#0f3527','#145238','#09241a'],teal:['Teal','#17656c','#0b3337','#0f4c52','#062124'],burgundy:['Burgundy','#7a2635','#3d1219','#5c1a26','#250a0f'],walnut:['Walnut','#6a4429','#2f1d10','#4f311c','#1d1209'],slate:['Slate','#3d4b54','#1d252a','#2b363d','#12181c']};
 const BACKS={red:['Red','#b3261e','#8c1c16'],blue:['Blue','#1f4f9e','#173b78'],green:['Green','#1f6b46','#154d32'],purple:['Purple','#5b3a8c','#432a69']};
 if(!TABLES[OPT.table])OPT.table='jade';if(!BACKS[OPT.back])OPT.back='red';
@@ -1052,20 +1237,11 @@ function applyStyle(){
 }
 
 /* ---------- modes ---------- */
-const MODES={
-  klondike:{name:'Klondike',d:'The classic. Build down in alternating colors.',opts:{draw:[1,3],win:[0,1],lvl:[0,1,2,3]},def:{draw:1,win:0,lvl:0},
-    rules:['Goal: move all cards to the four foundations, Ace up to King, one pile per suit.','On the table, build down in alternating colors: a red 7 on a black 8.','You can move a whole run of face-up cards by grabbing its top card.','Only a King (or a run starting with a King) can go into an empty column.','Moving cards off a face-down card turns it over.','Tap the stock to turn over 1 or 3 cards. When it runs out, tap again to go through the waste pile again.']},
-  spider:{name:'Spider',d:'Make King-to-Ace runs in one suit to clear them.',opts:{suits:[1,2,4],win:[0,1]},def:{suits:1,win:0},
-    rules:['Goal: build eight runs from King down to Ace in a single suit. A finished run clears itself.','You can put any card on a card one higher, whatever the suit.','Only runs in a single suit move together.','Any card or run can go into an empty column.','Tap the stock to deal one card onto every column. Every column needs at least one card first.','1 suit is relaxed, 2 suits is a challenge, 4 suits is hard.']},
-  freecell:{name:'FreeCell',d:'Every card face up. Almost every deal can be won.',opts:{win:[0,1]},def:{win:0},
-    rules:['Goal: move all cards to the four foundations, Ace up to King by suit.','Build down in alternating colors on the table.','The four free cells at the top left each hold one card.','You can move a run as long as there are enough free cells and empty columns to shuffle it across. The game does the shuffling for you.','Any card can go into an empty column.','Cards that are no longer needed on the table move home automatically.']},
-  pyramid:{name:'Pyramid',d:'Remove pairs of cards that add up to 13.',opts:{recycles:[2,0],win:[0,1],lvl:[0,1,2,3]},def:{recycles:2,win:0,lvl:0},
-    rules:['Goal: clear the pyramid by removing pairs of cards that add up to 13.','Number cards count their value. Ace is 1, Jack 11, Queen 12. A King is 13 and goes on its own.','A pyramid card can be used once both cards covering it are gone.','Tap the stock to turn over a card. The top card of the waste pile can be paired too.','You can go back through the stock as many times as the setting allows.']}
-};
-const ORDER=['klondike','spider','freecell','pyramid'],ME=()=>ORDER.map(k=>[k,MODES[k]]);
+const MODES=GAMES_UI; // filled in by games/<name>/screen.js
+const ORDER=['klondike','spider','freecell','pyramid'].filter(k=>MODES[k]),ME=()=>ORDER.map(k=>[k,MODES[k]]);
 const OLAB={draw:'Draw',suits:'Suits',recycles:'Times through the stock',win:'Deals',lvl:'Difficulty'};
 /* winnable deals: seeds whose deal a solver has beaten, each confirmed by replaying the win through the game rules */
-const wkey=(m,o)=>m+':'+(m==='klondike'?o.draw:m==='spider'?o.suits:m==='pyramid'?o.recycles:'');
+const wkey=(m,o)=>m+':'+MODES[m].wvar(o);
 const WSEEDS={};for(const k in WIN)WSEEDS[k]=WIN[k].split(',').map(x=>parseInt(x,36));
 const hasWin=(m,o)=>!!WSEEDS[wkey(m,o)];
 /* difficulty: how often a strong player who can't see face-down cards wins the deal (8 test games per deal) */
@@ -1103,8 +1279,7 @@ const started=g=>g&&!g.over&&!g.recorded&&(g.moves>0||g.t0>=20);
 function drawHome(){
   const cw=46,cs=[{s:0,r:1},{s:1,r:13},{s:2,r:12},{s:3,r:11},{s:1,r:7}];
   const W=$('hero').clientWidth||340;$('hero').innerHTML=cs.map((c,i)=>staticCard(c,W/2-cw/2+(i-2)*34,6+Math.abs(i-2)*6,cw)).join('');
-  const ic={klondike:[{s:0,r:13},{s:1,r:12}],spider:[{s:0,r:9},{s:0,r:8}],freecell:[{s:3,r:1},{s:2,r:2}],pyramid:[{s:1,r:6},{s:0,r:7}]};
-  $('games').innerHTML=ME().map(([k,m])=>`<button class="gcard" data-m="${k}"><span class="gicon">${staticCard(ic[k][0],6,8,26)}${staticCard(ic[k][1],20,12,26)}</span><span><b>${m.name}</b><span>${m.d}</span></span>${loadSave(k)?'<span class="res">Resume</span>':''}</button>`).join('');
+  $('games').innerHTML=ME().map(([k,m])=>`<button class="gcard" data-m="${k}"><span class="gicon">${staticCard(m.icon[0],6,8,26)}${staticCard(m.icon[1],20,12,26)}</span><span><b>${m.name}</b><span>${m.d}</span></span>${loadSave(k)?'<span class="res">Resume</span>':''}</button>`).join('');
 }
 $('games').addEventListener('click',e=>{const b=e.target.closest('.gcard');if(b)openSetup(b.dataset.m)});
 
@@ -1153,9 +1328,9 @@ $('newBtn').addEventListener('click',()=>openSetup(G.mode));
 /* ---------- layout ---------- */
 function geo(){
   const b=$('board'),W=b.clientWidth,H=b.clientHeight,pad=2;
-  const cols=G.mode==='spider'?10:G.mode==='freecell'?8:7,gap=Math.max(3,Math.round(W*.012));
+  const GU=MODES[G.mode],cols=GU.cols,gap=Math.max(3,Math.round(W*.012));
   let cw=Math.min((W-pad*2-gap*(cols-1))/cols,96);
-  if(G.mode==='pyramid'){const need=(c)=>c*1.42*(1+6*.5)+c*1.42+gap*3+22;while(cw>24&&need(cw)>H)cw-=1}
+  if(GU.fit)cw=GU.fit(cw,gap,H);
   const ch=cw*1.42,X=i=>pad+i*(cw+gap)+(W-pad*2-(cols*cw+(cols-1)*gap))/2;
   b.style.setProperty('--cw',cw+'px');b.style.setProperty('--ch',ch+'px');
   return{W,H,pad,gap,cw,ch,X,cols};
@@ -1170,35 +1345,8 @@ function layout(){
     const avail=H-y0-ch-2,f=tot>avail?avail/tot:1;let y=y0;
     t.forEach((c,k)=>{put(c,x,y,ref,k);y+=(c.u?up:dn)*f});
   };
-  const top=2,y0=top+ch+gap*2+(G.mode==='spider'?6:0);
-  if(G.mode==='klondike'){
-    slot({p:'s'},X(0),top,'stock',G.stock.length?'':'<svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:rgba(255,255,255,.45);stroke-width:2"><path d="M20 11a8 8 0 1 0-2.3 5.6"/><path d="M20 4v7h-7"/></svg>');
-    G.stock.forEach((c,k)=>put(c,X(0)+Math.min(k,3)*.6,top-Math.min(k,3)*.6,{p:'s'},k));
-    const vis=G.draw===3?3:1,wn=G.waste.length;
-    G.waste.forEach((c,k)=>{const off=Math.max(0,k-(wn-vis));put(c,X(1)+(k>=wn-vis?off*cw*.32:0),top,{p:'w'},k)});
-    for(let j=0;j<4;j++){slot({p:'f',i:j},X(3+j),top,'','A');G.f[j].forEach((c,k)=>put(c,X(3+j),top,{p:'f',i:j},k));drops.push({ref:{p:'f',i:j},x:X(3+j),y:top,w:cw,h:ch})}
-    for(let i=0;i<7;i++){slot({p:'t',i},X(i),y0,'','K');fan(G.t[i],i,X(i),y0,{p:'t',i});drops.push({ref:{p:'t',i},x:X(i),y:y0,w:cw,h:H-y0})}
-  }else if(G.mode==='spider'){
-    G.f.forEach((run,k)=>run.forEach((c,m)=>put(c,X(0)+k*cw*.28,top,{p:'x'},m)));
-    if(!G.f.length)slot({p:'x'},X(0),top,'','<svg><use href="#s0"/></svg>');
-    const deals=G.stock.length/10;slot({p:'s'},X(9),top,'stock','');
-    G.stock.forEach((c,k)=>{const d=Math.floor(k/10);put(c,X(9)-d*cw*.22,top,{p:'s'},k)});
-    slots.push({ref:{p:'lab'},x:X(9)-cw*1.4,y:top+ch+2,cls:'lab',inner:deals?`${deals} deal${deals>1?'s':''} left`:''});
-    for(let i=0;i<10;i++){slot({p:'t',i},X(i),y0);fan(G.t[i],i,X(i),y0,{p:'t',i});drops.push({ref:{p:'t',i},x:X(i),y:y0,w:cw,h:H-y0})}
-  }else if(G.mode==='freecell'){
-    for(let j=0;j<4;j++){slot({p:'c',i:j},X(j),top,'','');if(G.cells[j])put(G.cells[j],X(j),top,{p:'c',i:j},0);drops.push({ref:{p:'c',i:j},x:X(j),y:top,w:cw,h:ch})}
-    for(let j=0;j<4;j++){slot({p:'f',i:j},X(4+j),top,'','A');G.f[j].forEach((c,k)=>put(c,X(4+j),top,{p:'f',i:j},k));drops.push({ref:{p:'f',i:j},x:X(4+j),y:top,w:cw,h:ch})}
-    for(let i=0;i<8;i++){slot({p:'t',i},X(i),y0);fan(G.t[i],i,X(i),y0,{p:'t',i});drops.push({ref:{p:'t',i},x:X(i),y:y0,w:cw,h:H-y0})}
-  }else{
-    const cx=W/2,rowH=ch*.5;
-    for(let i=0;i<28;i++){const c=G.py[i];if(!c)continue;const r=K.PY_ROW(i),cc=i-r*(r+1)/2;put(c,cx-cw/2+(cc-r/2)*(cw+gap),top+r*rowH,{p:'py',i},0)}
-    const by=top+6*rowH+ch+gap*2+4;
-    slot({p:'s'},cx-cw*1.5-gap,by,'stock',G.stock.length?'':(G.passes<G.maxPasses&&G.waste.length?'<svg class="i" viewBox="0 0 24 24" style="fill:none;stroke:rgba(255,255,255,.45);stroke-width:2"><path d="M20 11a8 8 0 1 0-2.3 5.6"/><path d="M20 4v7h-7"/></svg>':''));
-    G.stock.forEach((c,k)=>put(c,cx-cw*1.5-gap+Math.min(k,3)*.6,by-Math.min(k,3)*.6,{p:'s'},k));
-    slot({p:'w'},cx-cw/2,by);G.waste.forEach((c,k)=>put(c,cx-cw/2,by,{p:'w'},k));
-    slot({p:'o'},cx+cw*.5+gap,by,'','');G.out.forEach((c,k)=>put(c,cx+cw*.5+gap+Math.min(k,8)*1.2,by,{p:'o'},k));
-    slots.push({ref:{p:'lab'},x:cx-cw*1.5-gap,y:by+ch+3,cls:'lab',inner:`${G.stock.length} left${G.maxPasses?` · ${G.maxPasses-G.passes} redeal${G.maxPasses-G.passes===1?'':'s'}`:''}`});
-  }
+  const top=2,y0=top+ch+gap*2+(MODES[G.mode].yPad||0);
+  MODES[G.mode].layout({G,K,W,H,gap,cw,ch,X,top,y0,put,slot,fan,slots,drops});
   return{g,pos,slots,drops};
 }
 
@@ -1221,7 +1369,7 @@ function render(){
   for(const[id,e]of els)if(!seen.has(id)){e.remove();els.delete(id)}
   $('slots').querySelectorAll('.slot').forEach(s=>{if(hintSlot&&s.dataset.ref===JSON.stringify(hintSlot))s.classList.add('hl')});
   $('gTitle').textContent=MODES[G.mode].name;
-  const sub=G.mode==='klondike'?`Draw ${G.draw}`:G.mode==='spider'?`${G.suits} suit${G.suits>1?'s':''} · ${G.done}/8 runs`:G.mode==='pyramid'?`${G.py.filter(Boolean).length} left`:'';
+  const sub=MODES[G.mode].sub(G);
   $('gSub').textContent=[sub,G.win?(G.pct!=null?LVL[level(G.pct)]:'Winnable'):'',fmt(G.t0||0),plural(G.moves,'move')].filter(Boolean).join(' · ');
   $('undoBtn').disabled=!hist.length;$('undoBtn').style.opacity=hist.length?1:.45;
   $('finBtn').hidden=!K.canFinish(G)||G.over;
@@ -1288,26 +1436,7 @@ const ccode=c=>c.s*13+c.r-1;
 function hintFor(H,x){ // turn one solver step into the app move to show for position H
   const mv=(from,n,to)=>{const g=from.p==='t'?K.grab(H,from,H.t[from.i].length-n):K.grab(H,from);if(!g)return null;return{k:'move',from,n,to,k0:from.p==='t'?H.t[from.i].length-n:undefined,cards:g}};
   const fs=c=>{for(let j=0;j<4;j++)if(K.canPlace(H,[c],{p:'f',i:j}))return j;return -1};
-  if(H.mode==='klondike'){
-    if(x.k==='wf'||x.k==='wt'){
-      const w=K.top(H.waste);
-      if(!w||ccode(w)!==x.c){const c={s:(x.c/13)|0,r:x.c%13+1};return{m:{k:'draw'},text:`Keep turning the stock until the <b>${K.nm(c)}</b> is on top of the waste pile. It's needed next.`,again:true}}
-      return{m:mv({p:'w'},1,x.k==='wf'?{p:'f',i:fs(w)}:{p:'t',i:x.j})};
-    }
-    if(x.k==='tf')return{m:mv({p:'t',i:x.i},1,{p:'f',i:fs(K.top(H.t[x.i]))})};
-    if(x.k==='tt')return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})};
-    if(x.k==='ft'){const fi=H.f.findIndex(f=>f.length&&ccode(K.top(f))===x.c);return{m:mv({p:'f',i:fi},1,{p:'t',i:x.j}),extra:' Taking a card back off a foundation is the key move here.'}}
-  }
-  if(H.mode==='freecell'){
-    if(x.k==='tf')return{m:mv({p:'t',i:x.i},1,{p:'f',i:fs(K.top(H.t[x.i]))})};
-    if(x.k==='tt')return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})};
-    if(x.k==='tc')return{m:mv({p:'t',i:x.i},1,{p:'c',i:x.j})};
-    if(x.k==='cf')return{m:mv({p:'c',i:x.ci},1,{p:'f',i:fs(H.cells[x.ci])})};
-    if(x.k==='ct')return{m:mv({p:'c',i:x.ci},1,{p:'t',i:x.j})};
-  }
-  if(H.mode==='spider'){if(x.k==='d')return{m:{k:'deal'}};return{m:mv({p:'t',i:x.i},x.n,{p:'t',i:x.j})}}
-  if(H.mode==='pyramid'){if(x.k==='draw')return{m:{k:'draw'}};const ref=v=>v==='w'?{p:'w'}:{p:'py',i:v};return{m:{k:'pair',a:ref(x.a),b:x.b==null?null:ref(x.b)}}}
-  return null;
+  return MODES[H.mode].hint(H,x,{K,mv,fs,ccode});
 }
 const sig=H=>JSON.stringify([H.t,H.f,H.stock,H.waste,H.cells,H.py,H.passes].map(v=>v==null?0:JSON.stringify(v,(k,val)=>val&&typeof val==='object'&&'id'in val?val.id+(val.u?'+':'-'):val)));
 function doAct(H,m){ // apply an app move to a copy of the game
@@ -1473,47 +1602,18 @@ $('styDone').addEventListener('click',()=>{$('style').hidden=true});
 /* ---------- tutorials ---------- */
 const C=(s,r,u=true)=>({s,r,u});
 const art=(list,cw=40,cap='')=>()=>`${list.map(([c,x,y,cls])=>staticCard(c,x,y,cw,cls||'')).join('')}${cap?`<div class="cap">${cap}</div>`:''}`;
-const TUT={
-  klondike:[
-    ['The goal','Move every card to the four foundations at the top right, Ace up to King, one pile per suit.',art([[C(0,1),60,20],[C(0,2),66,26],[C(0,3),72,32],[C(1,1),150,20],[C(1,2),156,26]],44,'Foundations build up by suit')],
-    ['Build down, alternate colors','On the table, put a card on one that is one higher and the opposite color: a red 8 on a black 9.',art([[C(0,9),110,10],[C(1,8),110,40],[C(3,7),110,70]],46,'Black 9, red 8, black 7')],
-    ['Tap or drag','Tap a card and it jumps to the best place it can go. Or drag it where you want. Grab a face-up card to move it along with everything on top of it.',art([[C(2,6),60,30,'hl'],[C(0,7),150,20],[C(2,6),150,50,'']],44,'Tap the 6♦: it goes onto the 7♠')],
-    ['Empty columns and face-down cards','Only a King can start an empty column. Moving the cards off a face-down card turns it over.',art([[C(0,13),70,25],[C(0,5,false),160,20],[C(1,4),160,32]],44,'Kings fill empty columns')],
-    ['The stock','Tap the stock (top left) to turn over 1 or 3 cards. When it runs out, tap it again to go through the cards a second time. Stuck? Hint explains a good move. When everything is face up, Finish plays out the rest.',art([[C(0,1,false),40,25],[C(0,1,false),42,23],[C(3,9),110,25],[C(1,4),130,25],[C(2,12),150,25]],44,'Stock, then the turned-over waste')]
-  ],
-  spider:[
-    ['The goal','Build eight runs from King down to Ace, each in a single suit. A finished run clears off the table by itself.',art([[C(0,13),120,6],[C(0,12),120,22],[C(0,11),120,38],[C(0,10),120,54],[C(0,9),120,70]],40,'A same-suit run, King downwards')],
-    ['Build down, any suit','You can put any card on a card one higher, whatever the suit. Only runs in the same suit can be moved together, so try to keep suits together.',art([[C(0,9),80,15],[C(1,8),80,45],[C(0,9),170,15],[C(0,8),170,45]],42,'Both are allowed; the right one moves as a group')],
-    ['Empty columns','Any card or same-suit run can go into an empty column. Empty columns are very useful for sorting runs.',art([[C(0,7),110,20],[C(0,6),110,50]],44,'Anything can start an empty column')],
-    ['Dealing','Tap the stock at the top right to deal one new card onto every column. Every column must have at least one card before you deal.',art([[C(0,1,false),190,20],[C(0,1,false),182,20],[C(0,1,false),174,20]],40,'5 deals of 10 cards')],
-    ['Choose your challenge','1 suit is relaxed, 2 suits is a real challenge, 4 suits is hard. Hint explains a good move whenever you are stuck.',art([[C(0,5),60,30],[C(1,5),110,30],[C(2,5),160,30],[C(3,5),210,30]],38,'')]
-  ],
-  freecell:[
-    ['The goal','Move every card to the four foundations at the top right, Ace up to King by suit. All cards start face up, so you can plan ahead. Almost every deal can be won.',art([[C(3,1),60,25],[C(3,2),66,31],[C(2,1),150,25]],44,'')],
-    ['Build down, alternate colors','On the table, put a card on one that is one higher and the opposite color.',art([[C(3,10),110,10],[C(2,9),110,40],[C(0,8),110,70]],46,'Black 10, red 9, black 8')],
-    ['Free cells','The four spaces at the top left each hold one card. Park a card there to get at the card under it.',art([[C(1,13),40,25],[C(0,6),100,25]],44,'Two cells in use')],
-    ['Moving runs','You can move a run in one go as long as there are enough free cells and empty columns to shuffle it across. The game does the shuffling for you.',art([[C(0,7),110,10],[C(1,6),110,40],[C(3,5),110,70]],46,'With 2 free cells you can move 3 cards')],
-    ['Cards go home on their own','When a card is no longer needed on the table, it moves to its foundation automatically. Hint explains a good move, and Finish appears when the rest is in order.',art([[C(2,1),70,25],[C(2,2),76,31],[C(2,3),82,37]],44,'')]
-  ],
-  pyramid:[
-    ['The goal','Clear the pyramid by removing pairs of cards that add up to 13.',art([[C(1,6),90,20],[C(0,7),140,20]],46,'6 + 7 = 13')],
-    ['Card values','Number cards count their value. Ace is 1, Jack 11, Queen 12. A King is 13 all by itself, so tap it to remove it.',art([[C(2,1),50,20],[C(3,12),100,20],[C(0,11),160,20],[C(1,2),210,20]],40,'A + Q = 13, J + 2 = 13')],
-    ['Uncovered cards only','A card can be used once both cards overlapping it from below are gone. Tap two cards to pair them, or drag one onto the other.',art([[C(0,9),117,10],[C(1,5),95,38],[C(3,8),139,38]],44,'Clear the 5 and 8 to free the 9')],
-    ['The stock','Tap the stock to turn over a card. The top card of the waste pile can pair with a pyramid card. You can go through the stock again as many times as the setting allows.',art([[C(0,1,false),70,25],[C(1,9),130,25]],44,'')],
-    ['Hints','Stuck? Hint shows a pair and says why it works.',art([[C(2,10),90,25,'hl'],[C(3,3),140,25,'hl']],44,'10 + 3 = 13')]
-  ]
-};
+const tutCache={},tutOf=m=>tutCache[m]||(tutCache[m]=MODES[m].tut(C,art));
 let tm='klondike',ti=0;
 function openTut(m){tm=m;ti=0;drawTut();$('tut').hidden=false}
 function drawTut(){
-  const S=TUT[tm],st=S[ti];$('tMode').textContent=MODES[tm].name.toUpperCase()+' · HOW TO PLAY';
+  const S=tutOf(tm),st=S[ti];$('tMode').textContent=MODES[tm].name.toUpperCase()+' · HOW TO PLAY';
   $('tTitle').textContent=st[0];$('tText').textContent=st[1];$('tArt').innerHTML=st[2]();
   $('tDots').innerHTML=S.map((_,i)=>`<i class="${i===ti?'on':''}"></i>`).join('');
   $('tBack').textContent=ti?'Back':'Close';$('tNext').textContent=ti===S.length-1?(view==='game'?'Play':'Done'):'Next';
 }
 function closeTut(){$('tut').hidden=true;try{localStorage.setItem('sol-tut-'+tm,'1')}catch(e){}}
 $('tBack').addEventListener('click',()=>{if(ti){ti--;drawTut()}else closeTut()});
-$('tNext').addEventListener('click',()=>{if(ti<TUT[tm].length-1){ti++;drawTut()}else closeTut()});
+$('tNext').addEventListener('click',()=>{if(ti<tutOf(tm).length-1){ti++;drawTut()}else closeTut()});
 $('tRules').addEventListener('click',()=>{closeTut();$('hlTitle').textContent=MODES[tm].name+' rules';$('hlRules').innerHTML=MODES[tm].rules.map(r=>`<li>${esc(r)}</li>`).join('');$('help').hidden=false});
 $('hlClose').addEventListener('click',()=>{$('help').hidden=true});
 $('gHelp').addEventListener('click',()=>openTut(G.mode));
@@ -1528,7 +1628,7 @@ function clean(r){
 }
 try{const a=JSON.parse(localStorage.getItem(RKEY));if(Array.isArray(a))a.forEach(r=>{const c=clean(r);if(c)RES.set(c.id,c)})}catch(e){}
 function saveRes(){try{localStorage.setItem(RKEY,JSON.stringify([...RES.values()]))}catch(e){}}
-const variant=g=>[g.mode==='klondike'?`Draw ${g.draw}`:g.mode==='spider'?`${g.suits} suit${g.suits>1?'s':''}`:'',g.win?(g.pct!=null?LVL[level(g.pct)].toLowerCase():'winnable'):''].filter(Boolean).join(' ');
+const variant=g=>[MODES[g.mode].variant(g),g.win?(g.pct!=null?LVL[level(g.pct)].toLowerCase():'winnable'):''].filter(Boolean).join(' ');
 function record(g,status){
   if(!g||g.recorded)return;g.recorded=true;
   const r={id:g.id||gid(),mode:g.mode,status,t:g.t0||0,moves:g.moves||0,v:variant(g),at:Date.now(),synced:false};
@@ -1609,8 +1709,18 @@ async function pump(){if(upBusy)return;upBusy=true;while(up.length){const r=up.s
 
 /* ---------- start ---------- */
 applyStyle();setSnd();drawHome();
+/* Open a game straight from a link such as index.html#spider (the Android app's per-game shortcuts use this). */
+{const dl=location.hash.slice(1);if(MODES[dl])openSetup(dl)}
+addEventListener('hashchange',()=>{const dl=location.hash.slice(1);if(MODES[dl]){if(view==='game')save();openSetup(dl)}});
+/* Android back button: close whatever is open, then step back towards the home screen. Returns false at home. */
+window.__back=()=>{
+  const open=[...document.querySelectorAll('.modal')].filter(m=>!m.hidden);
+  if(open.length){const m=open[open.length-1];if(m.id==='tut')closeTut();else m.hidden=true;return true}
+  if(view!=='home'){goHome();return true}
+  return false;
+};
 window.__sol={solverHint:()=>solverHint(),rewind:()=>rewind(),get G(){return G},get hist(){return hist},restart:g=>restart(g),staticCard,act:m=>{if(m.k==='draw'||m.k==='deal')doDraw();else if(m.k==='pair'){snap();K.pyRemove(G,m.a,m.b);after()}else doMove(m)}};
-}
+
 </script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{}))</script>
 </body></html>

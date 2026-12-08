@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Solitaire</string>
+    <string name="klondike">Klondike</string>
+    <string name="spider">Spider</string>
+    <string name="freecell">FreeCell</string>
+    <string name="pyramid">Pyramid</string>
+</resources>
