@@ -20,7 +20,7 @@ app/src/main/
     index.html                  page and styles
     shared/engine.js            card engine: piles, legal moves, drawing, hints
     shared/app.js               screens: home, setup, table, undo, hints, rewind, results
-    shared/settings.js          saved style and sound settings
+    shared/settings.js          saved style and sound settings (the Style screen itself is in app.js)
     shared/sound.js             sound effects and music (generated, no audio files)
     games/klondike/             one folder per game:
     games/spider/                 rules.js   the deal and any special rules
@@ -29,6 +29,8 @@ app/src/main/
                                   deals.js   verified winnable deals and their difficulty
     fonts/                      Outfit font (SIL Open Font License)
 ```
+
+The web version (`index.html` at the repo root) is built from these same files with `python3 tools/build-web.py`.
 
 Long-press the app icon to jump straight into Klondike, Spider, FreeCell or Pyramid.
 

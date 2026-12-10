@@ -3,12 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Solitaire</title>
-<meta name="claude:search" content="A solitaire card game app for phones with four games: Klondike (draw 1 or 3), Spider (1, 2 or 4 suits), FreeCell and Pyramid. Players tap a card to send it to the best spot or drag it, with undo, hints that explain the move, tutorials, sound and music. Large readable cards on a felt table, with card and table styles and a results screen tracking wins, times and history.">
+<meta name="claude:search" content="A solitaire card game app for phones with four games: Klondike (draw 1 or 3), Spider (1, 2 or 4 suits), FreeCell and Pyramid. Players tap a card to send it to the best spot or drag it, with undo, hints that explain the move, tutorials, sound and music. Large readable cards on a felt table, with a results screen tracking wins, times and history, and a Style screen: eight tables including Flow (slowly moving, liquid colour pools), day or night, large-print or classic card faces, white, cream or night cards, Modern, Book or Bold card fonts, two- or four-colour suits, six card-back colours in stripes, lattice, dots or plain, and switches for the time and moves, hint explanations and card motion.">
 <style>
 @font-face{font-family:'Outfit';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/outfit-400.woff2) format('woff2')}
 @font-face{font-family:'Outfit';font-weight:500;font-style:normal;font-display:swap;src:url(fonts/outfit-500.woff2) format('woff2')}
 @font-face{font-family:'Outfit';font-weight:600;font-style:normal;font-display:swap;src:url(fonts/outfit-600.woff2) format('woff2')}
 @font-face{font-family:'Outfit';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/outfit-700.woff2) format('woff2')}
+@font-face{font-family:'Outfit';font-weight:800;font-style:normal;font-display:swap;src:url(fonts/outfit-800.woff2) format('woff2')}
 </style>
 <style>
 /* VOICE: relaxed card table, readable at a glance on a small phone
@@ -16,7 +17,7 @@
    PICTURE: the tableau itself, filling the screen between header and toolbar
    COLOUR+TYPE: felt tables shared with Dominoes and Mahjong, white cards, red/black (or four-colour) suits, gold highlights; Outfit
    LAYOUT: portrait: header, board, tip line, toolbar */
-:root{color-scheme:light dark;--felt:light-dark(#1d6a4b,#0f3527);--felt2:light-dark(#145238,#09241a);--ink:#f5f0e2;--mute:rgba(245,240,226,.74);--red:#d0402f;--gold:#f2cc5b;--card:light-dark(#fffaf0,#18221d);--cink:light-dark(#1f2a24,#ece7da);--cmute:light-dark(#66706a,#9aa59f);--cline:light-dark(#e6dcc6,#2c3832);--btn:light-dark(#efe6d2,#26322b);--sel:light-dark(#f8e3a1,#5a4a1c)}
+:root{color-scheme:light dark;--felt:light-dark(#1d6a4b,#0f3527);--felt2:light-dark(#145238,#09241a);--ink:#f5f0e2;--mute:rgba(245,240,226,.74);--red:#d0402f;--gold:#f2cc5b;--card:light-dark(#fffaf0,#18221d);--cink:light-dark(#1f2a24,#ece7da);--cmute:light-dark(#66706a,#9aa59f);--cline:light-dark(#e6dcc6,#2c3832);--btn:light-dark(#efe6d2,#26322b);--sel:light-dark(#f8e3a1,#5a4a1c);--cf:#fffdf8;--ck:#1b1b1b;--cr:#c62828;--cb:#1f5fae;--cg:#1f7a46;--cfont:Outfit,system-ui,sans-serif;--cw8:700}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -24,22 +25,38 @@ body{margin:0;color:var(--ink);background:radial-gradient(120% 80% at 50% 35%,va
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation;padding:0}
 button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.scr{position:fixed;inset:0;display:flex;flex-direction:column;max-width:760px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));gap:8px}
+.scr{position:fixed;z-index:1;inset:0;display:flex;flex-direction:column;max-width:760px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));gap:8px}
 .scr[hidden]{display:none}
 .iconb{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.12);display:grid;place-items:center;flex:none}
 h1,h2{white-space:nowrap}
+/* Flow: a slowly moving, liquid table (blurred colour pools drifting under the cards) */
+#flow{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none;background:var(--felt2)}
+#flow[hidden]{display:none}
+.flw i{position:absolute;border-radius:50%;will-change:transform;animation:fl1 26s ease-in-out infinite alternate}
+#flow i{width:85vmax;height:85vmax;left:-25vmax;top:-20vmax;mix-blend-mode:screen;opacity:.85}
+.flw i:nth-child(1){background:radial-gradient(closest-side,var(--fl1),transparent)}
+.flw i:nth-child(2){background:radial-gradient(closest-side,var(--fl2),transparent);animation-name:fl2;animation-duration:33s}
+.flw i:nth-child(3){background:radial-gradient(closest-side,var(--fl3),transparent);animation-name:fl3;animation-duration:22s}
+.flw i:nth-child(4){background:radial-gradient(closest-side,var(--fl4),transparent);animation-name:fl4;animation-duration:39s}
+@keyframes fl1{0%{transform:translate(0,0) scale(1)}50%{transform:translate(38%,30%) scale(1.25)}100%{transform:translate(8%,62%) scale(.9)}}
+@keyframes fl2{0%{transform:translate(70%,58%) scale(1.1)}50%{transform:translate(18%,20%) scale(.85)}100%{transform:translate(55%,-6%) scale(1.2)}}
+@keyframes fl3{0%{transform:translate(48%,-8%) scale(.8)}50%{transform:translate(72%,46%) scale(1.15)}100%{transform:translate(-6%,34%) scale(1)}}
+@keyframes fl4{0%{transform:translate(-4%,70%) scale(1.15)}50%{transform:translate(52%,64%) scale(.9)}100%{transform:translate(30%,12%) scale(1.1)}}
+.still .flw i{animation-play-state:paused}
+.nomo .card{transition:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="f11" viewBox="0 0 100 100"><path d="M50 2 57 15 55 62H45L43 15z"/><rect x="22" y="62" width="56" height="9" rx="4.5"/><rect x="45" y="71" width="10" height="15" rx="2"/><circle cx="50" cy="91" r="7"/></symbol>
-<symbol id="f12" viewBox="0 0 100 100"><circle cx="50.0" cy="16.0" r="14"/><circle cx="67.1" cy="28.4" r="14"/><circle cx="60.6" cy="48.6" r="14"/><circle cx="39.4" cy="48.6" r="14"/><circle cx="32.9" cy="28.4" r="14"/><circle cx="50" cy="34" r="9" fill="#fffdf8"/><circle cx="50" cy="34" r="5"/><path d="M47 54h6v42h-6z"/><path d="M53 80c6-12 18-16 28-14-4 10-14 16-28 14z"/><path d="M47 72c-6-10-16-13-25-11 4 9 13 13 25 11z"/></symbol>
+<symbol id="f12" viewBox="0 0 100 100"><circle cx="50.0" cy="16.0" r="14"/><circle cx="67.1" cy="28.4" r="14"/><circle cx="60.6" cy="48.6" r="14"/><circle cx="39.4" cy="48.6" r="14"/><circle cx="32.9" cy="28.4" r="14"/><circle cx="50" cy="34" r="9" style="fill:var(--cf)"/><circle cx="50" cy="34" r="5"/><path d="M47 54h6v42h-6z"/><path d="M53 80c6-12 18-16 28-14-4 10-14 16-28 14z"/><path d="M47 72c-6-10-16-13-25-11 4 9 13 13 25 11z"/></symbol>
 <symbol id="f13" viewBox="0 0 100 100"><path d="M13 78 6 32l24 19 20-33 20 33 24-19-7 46z"/><rect x="13" y="82" width="74" height="10" rx="4"/><circle cx="6" cy="28" r="6.5"/><circle cx="50" cy="14" r="7"/><circle cx="94" cy="28" r="6.5"/></symbol>
 <symbol id="s0" viewBox="0 0 100 100"><path d="M50 4C38 22 8 38 8 60c0 15 12 24 25 24 7 0 12-3 15-7-1 9-5 15-12 19h28c-7-4-11-10-12-19 3 4 8 7 15 7 13 0 25-9 25-24C92 38 62 22 50 4z"/></symbol>
 <symbol id="s1" viewBox="0 0 100 100"><path d="M50 92C22 70 6 54 6 33 6 18 18 8 31 8c9 0 16 5 19 12 3-7 10-12 19-12 13 0 25 10 25 25 0 21-16 37-44 59z"/></symbol>
 <symbol id="s2" viewBox="0 0 100 100"><path d="M50 4 88 50 50 96 12 50z"/></symbol>
 <symbol id="s3" viewBox="0 0 100 100"><circle cx="50" cy="28" r="19"/><circle cx="27" cy="58" r="19"/><circle cx="73" cy="58" r="19"/><path d="M44 58c0 18-5 28-12 36h36c-7-8-12-18-12-36z"/></symbol>
 </svg>
+<div id="flow" class="flw" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
 <style>
 #home{overflow-y:auto;gap:14px}
@@ -58,7 +75,7 @@ h1,h2{white-space:nowrap}
 <section class="scr" id="home">
 <div class="htop"><h1>Solitaire</h1><div class="hacts">
 <button class="iconb" id="hStats" aria-label="Your results"><svg class="i" viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M6 16v-5"/><path d="M11 16V6"/><path d="M16 16v-8"/><path d="M21 16v-3"/></svg></button>
-<button class="iconb" id="hStyle" aria-label="Style and sound"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="12" height="17" rx="2"/><path d="M8 21h10a2 2 0 0 0 2-2V7"/></svg></button>
+<button class="iconb" id="hStyle" aria-label="Style and sound"><svg class="i" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4.5 4H15a2 2 0 0 0-1.4 3.4c.6.7.2 2.6-1.6 2.6Z"/><circle cx="7.5" cy="11" r="1.3"/><circle cx="10.5" cy="6.8" r="1.3"/><circle cx="15.5" cy="7.5" r="1.3"/></svg></button>
 </div></div>
 <div class="hero" id="hero" aria-hidden="true"></div>
 <div class="games" id="games"></div>
@@ -69,7 +86,8 @@ h1,h2{white-space:nowrap}
 .gtop{display:flex;align-items:center;gap:8px}
 .gt{flex:1;display:flex;flex-direction:column;line-height:1.15;min-width:0}
 .gtop h2{font-size:22px;margin:0;overflow:hidden;text-overflow:ellipsis}
-.gtop .sub{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.gtop .sub{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+@media (max-width:400px){.gtop{gap:6px}.gtop .iconb{width:40px;height:40px}.gtop h2{font-size:20px}}
 .board{flex:1;min-height:0;position:relative;touch-action:none}
 .tip{flex:none;background:var(--card);color:var(--cink);border-radius:14px;padding:9px 12px;font-size:14.5px;line-height:1.4;text-align:center;box-shadow:0 8px 20px -12px rgba(0,0,0,.6)}
 .tip[hidden]{display:none}.tip b{color:var(--red)}
@@ -83,9 +101,9 @@ h1,h2{white-space:nowrap}
 .tool.fin{background:var(--gold);color:#3a2b00}
 .tool[hidden]{display:none}
 /* cards */
-.card{position:absolute;left:0;top:0;width:var(--cw);height:var(--ch);border-radius:calc(var(--cw)*.1);background:#fffdf8;box-shadow:0 1px 0 rgba(0,0,0,.25),0 2px 5px -1px rgba(0,0,0,.35);transition:transform .2s ease;will-change:transform;overflow:hidden;color:#1b1b1b;cursor:pointer}
-.card.r{color:#c62828}.card.b4{color:#1f5fae}.card.g4{color:#1f7a46}
-.card .ix{position:absolute;left:7%;top:3%;display:flex;align-items:center;gap:3%;font-weight:700;line-height:1;font-size:calc(var(--cw)*.4);letter-spacing:-.04em}
+.card{position:absolute;left:0;top:0;width:var(--cw);height:var(--ch);border-radius:calc(var(--cw)*.1);background:var(--cf);box-shadow:0 1px 0 rgba(0,0,0,.25),0 2px 5px -1px rgba(0,0,0,.35);transition:transform .2s ease;will-change:transform;overflow:hidden;color:var(--ck);cursor:pointer;font-family:var(--cfont)}
+.card.r{color:var(--cr)}.card.b4{color:var(--cb)}.card.g4{color:var(--cg)}
+.card .ix{position:absolute;left:7%;top:3%;display:flex;align-items:center;gap:3%;font-weight:var(--cw8);line-height:1;font-size:calc(var(--cw)*.4);letter-spacing:-.04em}
 .card .ix svg{width:calc(var(--cw)*.32);height:calc(var(--cw)*.32);fill:currentColor;flex:none}
 .card .mid{position:absolute;left:0;right:0;bottom:7%;display:grid;place-items:center}
 .card .mid svg{width:calc(var(--cw)*.56);height:calc(var(--cw)*.56);fill:currentColor}
@@ -94,6 +112,9 @@ h1,h2{white-space:nowrap}
 .cls .card .ix svg{width:calc(var(--cw)*.22);height:calc(var(--cw)*.22)}
 .card.bk{background:var(--bk2);border:calc(var(--cw)*.05) solid #fff}
 .card.bk::after{content:"";position:absolute;inset:6%;border-radius:calc(var(--cw)*.06);background:repeating-linear-gradient(45deg,var(--bk1) 0 calc(var(--cw)*.06),var(--bk2) calc(var(--cw)*.06) calc(var(--cw)*.12));opacity:.9}
+.card.bk.p-lattice::after{background:repeating-linear-gradient(45deg,transparent 0 calc(var(--cw)*.07),rgba(255,255,255,.28) calc(var(--cw)*.07) calc(var(--cw)*.09)),repeating-linear-gradient(-45deg,transparent 0 calc(var(--cw)*.07),rgba(255,255,255,.28) calc(var(--cw)*.07) calc(var(--cw)*.09)),var(--bk1);opacity:1}
+.card.bk.p-dots::after{background:radial-gradient(circle,rgba(255,255,255,.4) 0 calc(var(--cw)*.035),transparent calc(var(--cw)*.045)) 0 0/calc(var(--cw)*.16) calc(var(--cw)*.16),var(--bk1);opacity:1}
+.card.bk.p-plain::after{background:var(--bk1);box-shadow:inset 0 0 0 calc(var(--cw)*.025) rgba(255,255,255,.45);opacity:1}
 .card.sel{box-shadow:0 0 0 3px var(--gold),0 2px 8px rgba(0,0,0,.4)}
 .card.hl,.slot.hl{box-shadow:0 0 0 3px var(--gold),0 0 16px 2px rgba(242,204,91,.9);animation:hl 1s ease-in-out 3}
 @keyframes hl{50%{box-shadow:0 0 0 3px #fff3c4,0 0 22px 6px rgba(242,204,91,.95)}}
@@ -110,6 +131,7 @@ h1,h2{white-space:nowrap}
 <section class="scr" id="game" hidden>
 <div class="gtop"><button class="iconb" id="gHome" aria-label="Back to games"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
 <div class="gt"><h2 id="gTitle">Klondike</h2><span class="sub" id="gSub"></span></div>
+<button class="iconb" id="gStyle" aria-label="Style"><svg class="i" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4.5 4H15a2 2 0 0 0-1.4 3.4c.6.7.2 2.6-1.6 2.6Z"/><circle cx="7.5" cy="11" r="1.3"/><circle cx="10.5" cy="6.8" r="1.3"/><circle cx="15.5" cy="7.5" r="1.3"/></svg></button>
 <button class="iconb" id="gSnd" aria-label="Mute sound"></button>
 <button class="iconb" id="gHelp" aria-label="How to play"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg></button></div>
 <div class="board" id="board"><div id="slots"></div><div id="cards"></div></div>
@@ -143,11 +165,24 @@ h1,h2{white-space:nowrap}
 .sty{border-radius:14px;background:var(--btn);padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid transparent;font-weight:600;font-size:14px}
 .sty[aria-pressed=true]{border-color:var(--red);background:var(--sel)}
 .pv{position:relative;height:64px;width:100%;border-radius:10px;background:var(--felt)}
-.tbl{display:flex;gap:10px;flex-wrap:wrap}
-.tbl button{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12.5px;color:var(--cmute);min-width:48px}
-.tbl i{width:44px;height:44px;border-radius:50%;border:3px solid transparent}
-.tbl button[aria-pressed=true] i{border-color:var(--red)}
-.tbl button[aria-pressed=true]{color:var(--cink);font-weight:600}
+.stys.s3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.s3 .pv{height:70px}
+.mini{position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%)}
+.tpv .mini{z-index:1}
+.thg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tpv{position:relative;height:78px;width:100%;border-radius:10px;overflow:hidden;isolation:isolate}
+.tpv.flw i{width:90%;height:120%;left:-20%;top:-30%;mix-blend-mode:screen}
+.chipset.c2,.chipset.c3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.chipset.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.chipset.c2 button,.chipset.c3 button{padding:0 6px;min-height:42px;height:auto}
+.bks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#pats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.bks button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px 6px;border-radius:14px;background:var(--btn);border:2px solid transparent;font-size:13px;font-weight:500;color:var(--cmute);line-height:1.15}
+.bks button[aria-pressed=true]{border-color:var(--red);background:var(--sel);color:var(--cink);font-weight:600}
+.bks .bpv{position:relative;width:34px;height:48px}
+.orow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;font-size:15px;border-top:1px solid var(--cline)}
+.orow[hidden]{display:none}
+.sw{flex:none;width:52px;height:30px;border-radius:15px;background:var(--cline);position:relative}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:transform .15s}
+.sw[aria-checked=true]{background:var(--red)}.sw[aria-checked=true]::after{transform:translateX(22px)}
 .vol{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:14px}.vol input{flex:1;accent-color:var(--red);height:32px}
 .tart{position:relative;min-height:170px;border-radius:16px;background:var(--felt);margin:12px 0 6px;color:var(--ink);overflow:hidden}
 .tart .cap{position:absolute;left:8px;right:8px;bottom:8px;text-align:center;font-size:13px;color:var(--mute)}
@@ -184,13 +219,22 @@ h1,h2{white-space:nowrap}
 </div></div>
 <div class="modal" id="help" hidden><div class="sheet"><h2 id="hlTitle">Rules</h2><ul class="rules" id="hlRules"></ul><button class="big" id="hlClose">Got it</button></div></div>
 <div class="modal" id="style" hidden><div class="sheet" role="dialog" aria-label="Style and sound">
-<h2>Style and sound</h2><p>Applies to every game.</p>
+<h2>Style</h2>
+<div class="lbl">Table</div><div class="thg" id="tbls"></div>
+<div class="lbl">Day or night</div><div class="chipset c3" id="modeSet"></div>
 <div class="lbl">Card faces</div><div class="stys" id="faces"></div>
-<div class="lbl">Suit colors</div><div class="chipset" id="suitSet"></div>
-<div class="lbl">Card backs</div><div class="tbl" id="backs"></div>
-<div class="lbl">Table</div><div class="tbl" id="tbls"></div>
-<div class="lbl">Sound effects</div><div class="chipset" id="sfxSet"></div>
-<div class="lbl">Background music</div><div class="chipset" id="musSet"></div>
+<div class="lbl">Card color</div><div class="stys s3" id="cardcSet"></div>
+<div class="lbl">Card font</div><div class="stys s3" id="fontSet"></div>
+<div class="lbl">Suit colors</div><div class="chipset c2" id="suitSet"></div>
+<div class="lbl">Card backs</div><div class="bks" id="backs"></div>
+<div class="lbl">Back pattern</div><div class="bks" id="pats"></div>
+<div class="lbl">Show</div>
+<div class="orow">Time and moves<button class="sw" role="switch" data-o="timer" aria-label="Show time and moves"></button></div>
+<div class="orow">Hint explanations<button class="sw" role="switch" data-o="explain" aria-label="Explain hints in words"></button></div>
+<div class="orow">Sliding cards<button class="sw" role="switch" data-o="motion" aria-label="Card movement"></button></div>
+<div class="orow" id="flowRow">Moving Flow table<button class="sw" role="switch" data-o="flow" aria-label="Moving Flow table"></button></div>
+<div class="lbl">Sound effects</div><div class="chipset c2" id="sfxSet"></div>
+<div class="lbl">Background music</div><div class="chipset c2" id="musSet"></div>
 <div class="vol"><span>Music volume</span><input type="range" id="musVol" min="0" max="1" step="0.05" aria-label="Music volume"></div>
 <button class="big" id="styDone">Done</button>
 </div></div>

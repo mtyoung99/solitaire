@@ -6,7 +6,7 @@ const plural=(n,w)=>n+' '+w+(n===1?'':'s');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- options ---------- */
-let OPT={face:'big',suits:2,back:'red',table:'jade'};try{Object.assign(OPT,JSON.parse(localStorage.getItem('sol-style-v1'))||{})}catch(e){}
+let OPT={face:'big',suits:2,back:'red',pat:'stripes',table:'jade',mode:'auto',cardc:'white',font:'modern',timer:true,explain:true,motion:true,flow:true};try{Object.assign(OPT,JSON.parse(localStorage.getItem('sol-style-v1'))||{})}catch(e){}
 let SO={sfx:true,music:true,vol:.5,mute:false};try{Object.assign(SO,JSON.parse(localStorage.getItem('sol-sound-v1'))||{})}catch(e){}
 const saveOPT=()=>{try{localStorage.setItem('sol-style-v1',JSON.stringify(OPT))}catch(e){}};
 const saveSO=()=>{try{localStorage.setItem('sol-sound-v1',JSON.stringify(SO))}catch(e){}};

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -16,6 +17,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 
 /**
@@ -24,10 +26,11 @@ import androidx.webkit.WebViewAssetLoader
  */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
+    private lateinit var root: FrameLayout
     private val home = "https://appassets.androidplatform.net/assets/www/index.html"
     private val games = setOf("klondike", "spider", "freecell", "pyramid")
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -46,6 +49,7 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
+            addJavascriptInterface(Bridge(), "SolitaireApp")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     loader.shouldInterceptRequest(request.url)
@@ -59,7 +63,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // Keep the table clear of the status bar, camera cut-out and navigation bar.
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(15, 53, 39)); addView(web) }
+        root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(15, 53, 39)); addView(web) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(b.left, b.top, b.right, b.bottom)
@@ -91,6 +95,20 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         web.saveState(outState)
+    }
+
+    inner class Bridge {
+        // The table's edge colour, so the strips behind the status and navigation bars match the chosen table.
+        @JavascriptInterface
+        fun setBackground(r: Int, g: Int, b: Int) = runOnUiThread {
+            root.setBackgroundColor(Color.rgb(r, g, b))
+            web.setBackgroundColor(Color.rgb(r, g, b))
+            val light = (0.299 * r + 0.587 * g + 0.114 * b) > 140
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
     }
 
     override fun onPause() { web.onPause(); super.onPause() }

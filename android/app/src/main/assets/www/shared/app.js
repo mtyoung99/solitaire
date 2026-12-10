@@ -1,15 +1,33 @@
 /* The app: home, setup, table, moves, hints, rewind, tutorials, style and results.
    Game-specific parts come from games/<name>/screen.js through MODES. */
-const TABLES={jade:['Jade','#1d6a4b','#0f3527','#145238','#09241a'],teal:['Teal','#17656c','#0b3337','#0f4c52','#062124'],burgundy:['Burgundy','#7a2635','#3d1219','#5c1a26','#250a0f'],walnut:['Walnut','#6a4429','#2f1d10','#4f311c','#1d1209'],slate:['Slate','#3d4b54','#1d252a','#2b363d','#12181c']};
-const BACKS={red:['Red','#b3261e','#8c1c16'],blue:['Blue','#1f4f9e','#173b78'],green:['Green','#1f6b46','#154d32'],purple:['Purple','#5b3a8c','#432a69']};
-if(!TABLES[OPT.table])OPT.table='jade';if(!BACKS[OPT.back])OPT.back='red';
+/* Tables: [name, centre (day), centre (night), edge (day), edge (night)]. Flow is the moving, liquid one. */
+const TABLES={jade:['Jade','#1d6a4b','#0f3527','#145238','#09241a'],teal:['Teal','#17656c','#0b3337','#0f4c52','#062124'],navy:['Navy','#24467a','#111f3a','#183257','#0a1428'],burgundy:['Burgundy','#7a2635','#3d1219','#5c1a26','#250a0f'],walnut:['Walnut','#6a4429','#2f1d10','#4f311c','#1d1209'],slate:['Slate','#3d4b54','#1d252a','#2b363d','#12181c'],midnight:['Midnight','#1c2233','#0e121c','#121726','#07090f'],flow:['Flow','#173f5c','#0c2234','#0f2e47','#06141f']};
+/* Flow's colour pools: [day, night] for each of the four */
+const FLOW=[['#1e9a8f','#12635c'],['#4656cc','#2a3485'],['#8c45b8','#562a72'],['#1f7fbf','#13507a']];
+const BACKS={red:['Red','#b3261e','#8c1c16'],blue:['Blue','#1f4f9e','#173b78'],green:['Green','#1f6b46','#154d32'],purple:['Purple','#5b3a8c','#432a69'],teal:['Teal','#13757a','#0d5357'],black:['Black','#3a3a42','#1c1c22']};
+const PATS={stripes:'Stripes',lattice:'Lattice',dots:'Dots',plain:'Plain'};
+/* Card colours: [name, face, black suits, red, blue (4 colours), green (4 colours)] */
+const CARDC={white:['White','#fffdf8','#1b1b1b','#c62828','#1f5fae','#1f7a46'],cream:['Cream','#f5ead0','#2a2116','#b3261e','#1d559c','#1b6b3d'],night:['Night','#222a33','#eef1f4','#ff7066','#7fb2ff','#62d28f']};
+const FONTS={modern:['Modern',"Outfit,system-ui,sans-serif",700],book:['Book',"Georgia,'Noto Serif','Times New Roman',serif",700],bold:['Bold',"Outfit,system-ui,sans-serif",800]};
+const MODESET={auto:'Auto',day:'Day',night:'Night'};
+const fix=(k,T,d)=>{if(!T[OPT[k]])OPT[k]=d};
+fix('table',TABLES,'jade');fix('back',BACKS,'red');fix('pat',PATS,'stripes');fix('cardc',CARDC,'white');fix('font',FONTS,'modern');fix('mode',MODESET,'auto');
+const isNight=()=>OPT.mode==='night'||(OPT.mode==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+const cardVars=k=>{const c=CARDC[k];return`--cf:${c[1]};--ck:${c[2]};--cr:${c[3]};--cb:${c[4]};--cg:${c[5]}`};
+const fontVars=k=>{const f=FONTS[k];return`--cfont:${f[1]};--cw8:${f[2]}`};
 function applyStyle(){
-  const tb=TABLES[OPT.table],bk=BACKS[OPT.back],r=document.documentElement.style;
+  const tb=TABLES[OPT.table],bk=BACKS[OPT.back],d=document.documentElement,r=d.style,night=isNight();
+  if(OPT.mode==='auto')delete d.dataset.theme;else d.dataset.theme=OPT.mode==='night'?'dark':'light';
   r.setProperty('--felt',`light-dark(${tb[1]},${tb[2]})`);r.setProperty('--felt2',`light-dark(${tb[3]},${tb[4]})`);
   r.setProperty('--bk1',bk[1]);r.setProperty('--bk2',bk[2]);
-  document.body.classList.toggle('cls',OPT.face==='classic');
-  document.querySelectorAll('meta[name=theme-color]').forEach(m=>m.content=(m.media||'').includes('dark')?tb[2]:tb[1]);
+  FLOW.forEach((c,i)=>r.setProperty('--fl'+(i+1),`light-dark(${c[0]},${c[1]})`));
+  (cardVars(OPT.cardc)+';'+fontVars(OPT.font)).split(';').forEach(v=>{const[k,...x]=v.split(':');r.setProperty(k,x.join(':'))});
+  const b=document.body;b.classList.toggle('cls',OPT.face==='classic');b.classList.toggle('nomo',!OPT.motion);b.classList.toggle('still',!OPT.flow);
+  $('flow').hidden=OPT.table!=='flow';
+  document.querySelectorAll('meta[name=theme-color]').forEach(m=>m.content=night?tb[4]:tb[3]);
+  try{if(window.SolitaireApp){const h=night?tb[4]:tb[3];SolitaireApp.setBackground(parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16))}}catch(e){}
 }
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(OPT.mode==='auto')applyStyle()})}catch(e){}
 
 /* ---------- modes ---------- */
 const MODES=GAMES_UI; // filled in by games/<name>/screen.js
@@ -38,8 +56,8 @@ const optLabel=(k,v)=>k==='draw'?`Draw ${v}`:k==='suits'?`${v} suit${v>1?'s':''}
 /* ---------- card markup ---------- */
 function suitClass(c){if(OPT.suits===4)return c.s===1?'r':c.s===2?'b4':c.s===3?'g4':'';return c.s===1||c.s===2?'r':''}
 function faceHTML(c){const R=K.RANK[c.r],u=`<svg><use href="#s${c.s}"/></svg>`;return`<div class="ix"><b>${R}</b>${u}</div><div class="mid${c.r>10?' pic':''}">${c.r>10?`<svg><use href="#f${c.r}"/></svg>`:u}</div>`}
-function staticCard(c,x,y,cw,cls=''){ // for tutorial/hero art
-  const up=c.u!==false;return`<div class="card ${up?suitClass(c):'bk'} ${cls}" style="--cw:${cw}px;--ch:${cw*1.42}px;transform:translate(${x}px,${y}px);transition:none">${up?faceHTML(c):''}</div>`;
+function staticCard(c,x,y,cw,cls='',css=''){ // for tutorial/hero art and style previews
+  const up=c.u!==false;return`<div class="card ${up?suitClass(c):'bk'+(/\bp-/.test(cls)?'':' p-'+OPT.pat)} ${cls}" style="--cw:${cw}px;--ch:${cw*1.42}px;transform:translate(${x}px,${y}px);transition:none;${css}">${up?faceHTML(c):''}</div>`;
 }
 
 /* ---------- state ---------- */
@@ -92,7 +110,7 @@ function deal(m,o){
   if(G.pct!=null)setTimeout(()=>tip(`<b>${LVL[level(G.pct)]} deal.</b> A strong player who ${G.mode==='pyramid'?'doesn\'t know the order of the stock':'can\'t see the face-down cards'} ${G.pct<=0?'almost never wins it':G.pct>=95?'nearly always wins it':'wins it about '+Math.round(G.pct/10)*10+'% of the time'}.`,5000),500)}
 function enter(){
   view='game';['home','game','stats'].forEach(s=>$(s).hidden=s!=='game');
-  $('cards').innerHTML='';els.clear();sel=null;$('tip').hidden=true;
+  $('cards').innerHTML='';els.clear();sel=null;clearHint();$('tip').hidden=true;
   requestAnimationFrame(()=>{render();save()});
   let seen=false;try{seen=localStorage.getItem('sol-tut-'+G.mode)}catch(e){}if(!seen)openTut(G.mode);
 }
@@ -136,18 +154,25 @@ function render(){
     if(!e){e=document.createElement('div');e.dataset.id=id;$('cards').appendChild(e);els.set(id,e);e.style.transform=`translate(${p.x}px,${p.y}px)`}
     const fk=(p.c.u?'u':'d')+OPT.face+OPT.suits;
     if(e._fk!==fk){e._fk=fk;e.innerHTML=p.c.u?faceHTML(p.c):'';e.setAttribute('aria-label',p.c.u?K.longName(p.c):'Face-down card')}
-    const cls='card '+(p.c.u?suitClass(p.c):'bk')+(sel&&sel.id===id?' sel':'')+(hintIds.has(id)?' hl':'')+(hintSrc.has(id)?' hs':'');
+    const cls='card '+(p.c.u?suitClass(p.c):'bk p-'+OPT.pat)+(sel&&sel.id===id?' sel':'')+(hintIds.has(id)?' hl':'')+(hintSrc.has(id)?' hs':'');
     if(e.className!==cls&&!e.classList.contains('drag'))e.className=cls;
     if(!e.classList.contains('drag'))e.style.transform=`translate(${p.x}px,${p.y}px)`;
     e.style.zIndex=p.z;
   }
   for(const[id,e]of els)if(!seen.has(id)){e.remove();els.delete(id)}
   $('slots').querySelectorAll('.slot').forEach(s=>{if(hintSlot&&s.dataset.ref===JSON.stringify(hintSlot))s.classList.add('hl')});
-  $('gTitle').textContent=MODES[G.mode].name;
+  fitTitle(MODES[G.mode].name);
   const sub=MODES[G.mode].sub(G);
-  $('gSub').textContent=[sub,G.win?(G.pct!=null?LVL[level(G.pct)]:'Winnable'):'',fmt(G.t0||0),plural(G.moves,'move')].filter(Boolean).join(' · ');
+  $('gSub').textContent=[sub,G.win?(G.pct!=null?LVL[level(G.pct)]:'Winnable'):'',OPT.timer&&fmt(G.t0||0),OPT.timer&&plural(G.moves,'move')].filter(Boolean).join(' · ');
   $('undoBtn').disabled=!hist.length;$('undoBtn').style.opacity=hist.length?1:.45;
   $('finBtn').hidden=!K.canFinish(G)||G.over;
+}
+/* Large phone text can make the game name too wide for the header: shrink it until it fits. */
+function fitTitle(name){
+  const t=$('gTitle'),w=t.clientWidth;if(t.textContent===name&&t._w===w)return;
+  t.textContent=name;t.style.fontSize='';t._w=w;
+  const r=parseFloat(getComputedStyle(t).fontSize)/parseFloat(getComputedStyle(t.parentNode).fontSize); // em, so phone text size still applies
+  for(let k=.95;t.scrollWidth>t.clientWidth+1&&k>.68;k-=.05)t.style.fontSize=(r*k).toFixed(3)+'em';
 }
 addEventListener('resize',()=>{if(view==='game')render()});
 new ResizeObserver(()=>{if(view==='game')render()}).observe($('board'));
@@ -261,7 +286,7 @@ $('hintBtn').addEventListener('click',async()=>{
     else{m.cards.forEach(c=>{hintIds.add(c.id);hintSrc.add(c.id)});const dp=m.to.p==='c'?[]:K.pile(G,m.to);if(dp&&dp.length)hintIds.add(K.top(dp).id);else hintSlot=m.to}
     if(m.k==='draw'||m.k==='deal'){const st=G.stock[G.stock.length-1];if(st)hintIds.add(st.id)}
   }
-  SND.hint();tip(text||K.explain(G,m),5200);render();hintT=setTimeout(()=>{clearHint();render()},3200);
+  SND.hint();if(OPT.explain||!m)tip(text||K.explain(G,m),5200);else $('tip').hidden=true;render();hintT=setTimeout(()=>{clearHint();render()},3200);
 });
 $('finBtn').addEventListener('click',()=>{
   if(busy)return;busy=true;snap();
@@ -353,26 +378,37 @@ function setSnd(){const on=!SO.mute;$('gSnd').innerHTML=on?'<svg class="i" viewB
 $('gSnd').addEventListener('click',()=>{SO.mute=!SO.mute;saveSO();setSnd();SND.init();SND.music();if(!SO.mute)SND.tick()});
 
 /* ---------- style sheet ---------- */
+const PVC=[{s:1,r:10},{s:0,r:12},{s:2,r:7}];
+const pick=(id,list,key,fn)=>Object.entries(list).map(([k,v])=>`<button data-k="${k}" aria-pressed="${OPT[key]===k}" ${id}>${fn(k,v)}</button>`).join('');
 function drawStyle(){
-  const ex=[{s:1,r:10},{s:0,r:12},{s:2,r:7}];
-  $('faces').innerHTML=[['big','Large print'],['classic','Classic']].map(([k,n])=>{const keep=OPT.face;OPT.face=k;const h=`<span class="pv ${k==='classic'?'cls':''}">${ex.map((c,i)=>staticCard(c,14+i*30,8,40)).join('')}</span>`;OPT.face=keep;return`<button class="sty" data-f="${k}" aria-pressed="${OPT.face===k}">${h}${n}</button>`}).join('');
+  const night=isNight(),felt=t=>`radial-gradient(120% 90% at 50% 35%,${night?t[2]:t[1]},${night?t[4]:t[3]})`;
+  $('tbls').innerHTML=pick('class="sty"',TABLES,'table',(k,t)=>`<span class="tpv${k==='flow'?' flw':''}" style="background:${felt(t)}">${k==='flow'?'<i></i><i></i><i></i><i></i>':''}<span class="mini" style="width:96px">${staticCard({s:0,r:1,u:false},0,10,40)}${staticCard({s:1,r:13},28,14,40)}${staticCard({s:0,r:7},56,10,40)}</span></span>${t[0]}`);
+  $('modeSet').innerHTML=pick('',MODESET,'mode',(k,n)=>n);
+  $('faces').innerHTML=[['big','Large print'],['classic','Classic']].map(([k,n])=>`<button class="sty" data-k="${k}" aria-pressed="${OPT.face===k}"><span class="pv ${k==='classic'?'cls':''}"><span class="mini" style="width:100px">${PVC.map((c,i)=>staticCard(c,i*30,10,40)).join('')}</span></span>${n}</button>`).join('');
+  $('cardcSet').innerHTML=pick('class="sty"',CARDC,'cardc',(k,c)=>`<span class="pv" style="${cardVars(k)}"><span class="mini" style="width:54px">${staticCard({s:1,r:9},0,9,32)}${staticCard({s:0,r:13},22,13,32)}</span></span>${c[0]}`);
+  $('fontSet').innerHTML=pick('class="sty"',FONTS,'font',(k,f)=>`<span class="pv" style="${fontVars(k)}"><span class="mini" style="width:54px">${staticCard({s:0,r:1},0,9,32)}${staticCard({s:2,r:12},22,13,32)}</span></span>${f[0]}`);
   $('suitSet').innerHTML=[[2,'Red and black'],[4,'Four colors']].map(([v,n])=>`<button data-s="${v}" aria-pressed="${OPT.suits===v}">${n}</button>`).join('');
-  $('backs').innerHTML=Object.entries(BACKS).map(([k,b])=>`<button data-b="${k}" aria-pressed="${OPT.back===k}"><i style="background:repeating-linear-gradient(45deg,${b[1]} 0 4px,${b[2]} 4px 8px)"></i>${b[0]}</button>`).join('');
-  $('tbls').innerHTML=Object.entries(TABLES).map(([k,t])=>`<button data-tb="${k}" aria-pressed="${OPT.table===k}"><i style="background:radial-gradient(circle at 40% 35%,${t[1]},${t[3]})"></i>${t[0]}</button>`).join('');
+  const bc=(k,p)=>`<span class="bpv">${staticCard({u:false},0,0,34,'p-'+p,`--bk1:${BACKS[k][1]};--bk2:${BACKS[k][2]}`)}</span>`;
+  $('backs').innerHTML=pick('',BACKS,'back',(k,b)=>bc(k,OPT.pat)+b[0]);
+  $('pats').innerHTML=pick('',PATS,'pat',(k,n)=>bc(OPT.back,k)+n);
+  document.querySelectorAll('#style .sw').forEach(b=>b.setAttribute('aria-checked',!!OPT[b.dataset.o]));
+  $('flowRow').hidden=OPT.table!=='flow';
   $('sfxSet').innerHTML=[['1','On'],['0','Off']].map(([v,n])=>`<button data-sfx="${v}" aria-pressed="${(SO.sfx!==false)===(v==='1')}">${n}</button>`).join('');
   $('musSet').innerHTML=[['1','On'],['0','Off']].map(([v,n])=>`<button data-mus="${v}" aria-pressed="${(SO.music!==false)===(v==='1')}">${n}</button>`).join('');
   $('musVol').value=SO.vol==null?.5:SO.vol;
 }
-const restyle=()=>{saveOPT();applyStyle();drawStyle();if(view==='game')render();else drawHome()};
-$('faces').addEventListener('click',e=>{const b=e.target.closest('button');if(b){OPT.face=b.dataset.f;restyle()}});
+const restyle=()=>{saveOPT();applyStyle();drawStyle();if(view==='game'){els.forEach(e=>e._fk='');render()}else drawHome();SND.tick()};
+[['tbls','table'],['modeSet','mode'],['faces','face'],['cardcSet','cardc'],['fontSet','font'],['backs','back'],['pats','pat']].forEach(([id,key])=>
+  $(id).addEventListener('click',e=>{const b=e.target.closest('button');if(b){OPT[key]=b.dataset.k;restyle()}}));
 $('suitSet').addEventListener('click',e=>{const b=e.target.closest('button');if(b){OPT.suits=+b.dataset.s;restyle()}});
-$('backs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){OPT.back=b.dataset.b;restyle()}});
-$('tbls').addEventListener('click',e=>{const b=e.target.closest('button');if(b){OPT.table=b.dataset.tb;restyle()}});
+document.querySelectorAll('#style .sw').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.o;OPT[k]=!OPT[k];restyle()}));
 $('sfxSet').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;SO.sfx=b.dataset.sfx==='1';if(SO.sfx)SO.mute=false;saveSO();drawStyle();setSnd();SND.music();SND.tick()});
 $('musSet').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;SO.music=b.dataset.mus==='1';if(SO.music)SO.mute=false;saveSO();drawStyle();setSnd();SND.init();SND.music()});
 $('musVol').addEventListener('input',e=>{SO.vol=+e.target.value;saveSO();SND.music()});
-$('hStyle').addEventListener('click',()=>{drawStyle();$('style').hidden=false});
+const openStyle=()=>{drawStyle();$('style').hidden=false;$('style').querySelector('.sheet').scrollTop=0};
+$('hStyle').addEventListener('click',openStyle);$('gStyle').addEventListener('click',openStyle);
 $('styDone').addEventListener('click',()=>{$('style').hidden=true});
+$('style').addEventListener('click',e=>{if(e.target.id==='style')$('style').hidden=true});
 
 /* ---------- tutorials ---------- */
 const C=(s,r,u=true)=>({s,r,u});
