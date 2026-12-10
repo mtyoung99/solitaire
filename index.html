@@ -175,7 +175,7 @@ h1,h2{white-space:nowrap}
 .tpv.flw i{width:90%;height:120%;left:-20%;top:-30%;mix-blend-mode:screen}
 .chipset.c2,.chipset.c3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.chipset.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .chipset.c2 button,.chipset.c3 button{padding:0 6px;min-height:42px;height:auto}
-.bks{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:8px}
+.bks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#pats{grid-template-columns:repeat(4,minmax(0,1fr))}
 .bks button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px 6px;border-radius:14px;background:var(--btn);border:2px solid transparent;font-size:13px;font-weight:500;color:var(--cmute);line-height:1.15}
 .bks button[aria-pressed=true]{border-color:var(--red);background:var(--sel);color:var(--cink);font-weight:600}
 .bks .bpv{position:relative;width:34px;height:48px}
@@ -232,7 +232,7 @@ h1,h2{white-space:nowrap}
 <div class="lbl">Show</div>
 <div class="orow">Time and moves<button class="sw" role="switch" data-o="timer" aria-label="Show time and moves"></button></div>
 <div class="orow">Hint explanations<button class="sw" role="switch" data-o="explain" aria-label="Explain hints in words"></button></div>
-<div class="orow">Cards slide into place<button class="sw" role="switch" data-o="motion" aria-label="Card movement"></button></div>
+<div class="orow">Sliding cards<button class="sw" role="switch" data-o="motion" aria-label="Card movement"></button></div>
 <div class="orow" id="flowRow">Moving Flow table<button class="sw" role="switch" data-o="flow" aria-label="Moving Flow table"></button></div>
 <div class="lbl">Sound effects</div><div class="chipset c2" id="sfxSet"></div>
 <div class="lbl">Background music</div><div class="chipset c2" id="musSet"></div>
