@@ -1,7 +1,7 @@
 /* The app: home, setup, table, moves, hints, rewind, tutorials, style and results.
    Game-specific parts come from games/<name>/screen.js through MODES. */
-/* Tables: [name, centre (day), centre (night), edge (day), edge (night)]. Flow is the moving, liquid one. */
-const TABLES={jade:['Jade','#1d6a4b','#0f3527','#145238','#09241a'],teal:['Teal','#17656c','#0b3337','#0f4c52','#062124'],navy:['Navy','#24467a','#111f3a','#183257','#0a1428'],burgundy:['Burgundy','#7a2635','#3d1219','#5c1a26','#250a0f'],walnut:['Walnut','#6a4429','#2f1d10','#4f311c','#1d1209'],slate:['Slate','#3d4b54','#1d252a','#2b363d','#12181c'],midnight:['Midnight','#1c2233','#0e121c','#121726','#07090f'],flow:['Flow','#173f5c','#0c2234','#0f2e47','#06141f']};
+/* Tables: [name, centre (day), centre (night), edge (day), edge (night)]. Flow, Lagoon, Deep sea, Dusk and Smoke are moving liquid (shared/flow.js). */
+const TABLES={jade:['Jade','#1d6a4b','#0f3527','#145238','#09241a'],teal:['Teal','#17656c','#0b3337','#0f4c52','#062124'],navy:['Navy','#24467a','#111f3a','#183257','#0a1428'],burgundy:['Burgundy','#7a2635','#3d1219','#5c1a26','#250a0f'],walnut:['Walnut','#6a4429','#2f1d10','#4f311c','#1d1209'],slate:['Slate','#3d4b54','#1d252a','#2b363d','#12181c'],midnight:['Midnight','#1c2233','#0e121c','#121726','#07090f'],flow:['Flow','#173f5c','#0c2234','#0f2e47','#06141f'],lagoon:['Lagoon','#1d6a52','#114234','#123f33','#08231c'],deepsea:['Deep sea','#21467a','#132849','#14294a','#0a1426'],dusk:['Dusk','#5f2f4e','#34192d','#3a1d33','#1d0e1a'],smoke:['Smoke','#3f4a52','#21292f','#2a3238','#13181c']};
 const BACKS={red:['Red','#b3261e','#8c1c16'],blue:['Blue','#1f4f9e','#173b78'],green:['Green','#1f6b46','#154d32'],purple:['Purple','#5b3a8c','#432a69'],teal:['Teal','#13757a','#0d5357'],black:['Black','#3a3a42','#1c1c22']};
 const PATS={stripes:'Stripes',lattice:'Lattice',dots:'Dots',plain:'Plain'};
 /* Card colours: [name, face, black suits, red, blue (4 colours), green (4 colours)] */
@@ -20,7 +20,7 @@ function applyStyle(){
   r.setProperty('--bk1',bk[1]);r.setProperty('--bk2',bk[2]);
   (cardVars(OPT.cardc)+';'+fontVars(OPT.font)).split(';').forEach(v=>{const[k,...x]=v.split(':');r.setProperty(k,x.join(':'))});
   const b=document.body;b.classList.toggle('cls',OPT.face==='classic');b.classList.toggle('nomo',!OPT.motion);
-  $('flow').hidden=OPT.table!=='flow';FLOWFX.set(OPT.table==='flow',OPT.flow,night);
+  const liq=!!FLOWFX.kinds[OPT.table];$('flow').hidden=!liq;FLOWFX.set(liq?OPT.table:null,OPT.flow,night);
   document.querySelectorAll('meta[name=theme-color]').forEach(m=>m.content=night?tb[4]:tb[3]);
   try{if(window.SolitaireApp){const h=night?tb[4]:tb[3];SolitaireApp.setBackground(parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16))}}catch(e){}
 }
@@ -379,7 +379,7 @@ const PVC=[{s:1,r:10},{s:0,r:12},{s:2,r:7}];
 const pick=(id,list,key,fn)=>Object.entries(list).map(([k,v])=>`<button data-k="${k}" aria-pressed="${OPT[key]===k}" ${id}>${fn(k,v)}</button>`).join('');
 function drawStyle(){
   const night=isNight(),felt=t=>`radial-gradient(120% 90% at 50% 35%,${night?t[2]:t[1]},${night?t[4]:t[3]})`;
-  $('tbls').innerHTML=pick('class="sty"',TABLES,'table',(k,t)=>`<span class="tpv" style="background:${k==='flow'?`url(${FLOWFX.snap(night)}) center/cover`:felt(t)}"><span class="mini" style="width:96px">${staticCard({s:0,r:1,u:false},0,10,40)}${staticCard({s:1,r:13},28,14,40)}${staticCard({s:0,r:7},56,10,40)}</span></span>${t[0]}`);
+  $('tbls').innerHTML=pick('class="sty"',TABLES,'table',(k,t)=>`<span class="tpv" style="background:${FLOWFX.kinds[k]?`url(${FLOWFX.snap(k,night)}) center/cover`:felt(t)}"><span class="mini" style="width:96px">${staticCard({s:0,r:1,u:false},0,10,40)}${staticCard({s:1,r:13},28,14,40)}${staticCard({s:0,r:7},56,10,40)}</span></span>${t[0]}`);
   $('modeSet').innerHTML=pick('',MODESET,'mode',(k,n)=>n);
   $('faces').innerHTML=[['big','Large print'],['classic','Classic']].map(([k,n])=>`<button class="sty" data-k="${k}" aria-pressed="${OPT.face===k}"><span class="pv ${k==='classic'?'cls':''}"><span class="mini" style="width:100px">${PVC.map((c,i)=>staticCard(c,i*30,10,40)).join('')}</span></span>${n}</button>`).join('');
   $('cardcSet').innerHTML=pick('class="sty"',CARDC,'cardc',(k,c)=>`<span class="pv" style="${cardVars(k)}"><span class="mini" style="width:54px">${staticCard({s:1,r:9},0,9,32)}${staticCard({s:0,r:13},22,13,32)}</span></span>${c[0]}`);
@@ -389,7 +389,7 @@ function drawStyle(){
   $('backs').innerHTML=pick('',BACKS,'back',(k,b)=>bc(k,OPT.pat)+b[0]);
   $('pats').innerHTML=pick('',PATS,'pat',(k,n)=>bc(OPT.back,k)+n);
   document.querySelectorAll('#style .sw').forEach(b=>b.setAttribute('aria-checked',!!OPT[b.dataset.o]));
-  $('flowRow').hidden=OPT.table!=='flow';
+  $('flowRow').hidden=!FLOWFX.kinds[OPT.table];
   $('sfxSet').innerHTML=[['1','On'],['0','Off']].map(([v,n])=>`<button data-sfx="${v}" aria-pressed="${(SO.sfx!==false)===(v==='1')}">${n}</button>`).join('');
   $('musSet').innerHTML=[['1','On'],['0','Off']].map(([v,n])=>`<button data-mus="${v}" aria-pressed="${(SO.music!==false)===(v==='1')}">${n}</button>`).join('');
   $('musVol').value=SO.vol==null?.5:SO.vol;
