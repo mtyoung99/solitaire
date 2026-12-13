@@ -65,21 +65,36 @@ function score(S) {
 }
 const key = S => S.t.map(t => String.fromCharCode(...t.map(x => x + 48))).sort().join('|') + '/' + S.cells.filter(x => x >= 0).sort((a, b) => a - b).join(',') + '/' + S.f.join(',');
 
-function solve(G, limit = 100000) {
+/* A "swap": moving a card (or run) off one card onto its twin, e.g. a black Jack from the Q♥ to the Q♦.
+   It only helps if the card it uncovers moves straight away, so the search insists on that.
+   Without this rule the winning lines (and so the hints) shuffled Jacks between Queens for no reason. */
+function swapFrom(S, m) {
+  if (m.k !== 'tt') return -1;
+  const t = S.t[m.i], u = t[t.length - m.n - 1], d = S.t[m.j];
+  return u != null && d.length && RK(u) === RK(d[d.length - 1]) && RED(u) === RED(d[d.length - 1]) ? m.i : -1;
+}
+function search(G, limit, tidy) {
   const S0 = { t: G.t.map(t => t.map(code)), cells: G.cells.map(c => c ? code(c) : -1), f: [0, 1, 2, 3].map(s => { const f = G.f.find(f => f.length && f[0].s === s); return f ? f.length : 0 }) };
 
   const seen = new Set(); let nodes = 0, result = null;
   const path = [];
-  function dfs(S) {
+  function dfs(S, must) {
     if (S.f.every(x => x === 13)) { result = path.slice(); return true }
     if (++nodes > limit || path.length > 220) return false;
-    const k = key(S); if (seen.has(k)) return false; seen.add(k);
-    const kids = moves(S).map(m => { const S2 = clone(S); apply(S2, m); return { m, S2, sc: score(S2) } }).sort((a, b) => b.sc - a.sc);
-    for (const c of kids) { path.push(c.m); if (dfs(c.S2)) return true; path.pop(); if (nodes > limit) return false }
+    const k = key(S); if (seen.has(k)) return false; seen.add(k); // each position once, so a line never comes back to where it was
+    let ms = moves(S);
+    if (tidy && must >= 0) ms = ms.filter(m => m.i === must && m.k !== 'cf' && m.k !== 'ct');
+    const kids = ms.map(m => { const S2 = clone(S); const w = tidy ? swapFrom(S, m) : -1; apply(S2, m); return { m, S2, w, sc: score(S2) - (w >= 0 ? 3 : 0) } }).sort((a, b) => b.sc - a.sc);
+    for (const c of kids) { path.push(c.m); if (dfs(c.S2, c.w)) return true; path.pop(); if (nodes > limit) return false }
     return false;
   }
-  dfs(S0);
+  dfs(S0, -1);
   return { ok: !!result, path: result, nodes };
+}
+/* Look for a tidy line first; if that fails, any winning line will do. */
+function solve(G, limit = 100000) {
+  const a = search(G, limit, true); if (a.ok) return a;
+  const b = search(G, limit, false); b.nodes = Math.max(a.nodes, b.nodes); return b;
 }
 function replay(K, G, path) {
 
