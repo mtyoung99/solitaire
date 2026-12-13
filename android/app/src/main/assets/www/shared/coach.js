@@ -56,7 +56,7 @@ function still(H,b,idB){return K.allMoves(H).some(m=>strong(H,m)&&ids(H,m)===idB
 function act(a){pending=a;idle=0}
 function hinted(m){hintKey=key(m);idle=0}
 function planKey(H){ // the solver's next step from this position, if a plan is already worked out
-  if(!PLAN||!G||PLAN.id!==G.id)return null;const s=sig(H),st=PLAN.steps.find(x=>x.sig===s);return st?key(st.h.m):null;
+  if(!PLAN||!G||PLAN.id!==G.id)return null;const s=sig(H),st=PLAN.steps.slice().reverse().find(x=>x.sig===s);return st?key(st.h.m):null;
 }
 function after(said){
   const a=pending;pending=null;
@@ -121,7 +121,7 @@ function tick(){
   if(['tut','setup','style','help','winModal'].some(id=>$(id)&&!$(id).hidden))return;
   if(++idle<IDLE)return;
   const s=sig(G);if(nudged===s)return;nudged=s;idle=0;
-  let m=null;if(PLAN&&PLAN.id===G.id){const st=PLAN.steps.find(x=>x.sig===s);if(st)m=st.h.m}
+  let m=null;if(PLAN&&PLAN.id===G.id){const st=PLAN.steps.slice().reverse().find(x=>x.sig===s);if(st)m=st.h.m}
   if(!m)m=K.bestMove(G);if(!m)return;
   say(where(G,m),0,btns(['cShow','Show me',1],['cX','Not now']));
 }

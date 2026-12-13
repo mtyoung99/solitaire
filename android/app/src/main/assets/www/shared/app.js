@@ -266,7 +266,7 @@ function makePlan(){
 function solverHint(){
   if(!SOLV[G.mode])return null;
   const cur=sig(G);
-  if(PLAN&&PLAN.id===G.id){const i=PLAN.steps.findIndex(s=>s.sig===cur);if(i>=0)return PLAN.steps[i].h}
+  if(PLAN&&PLAN.id===G.id){let i=-1;PLAN.steps.forEach((s,k)=>{if(s.sig===cur)i=k});if(i>=0)return PLAN.steps[i].h} // the latest match, so hints only ever go forward
   const pl=makePlan();if(!pl)return null;if(pl.lost)return pl;
   PLAN=pl;return pl.steps.length?pl.steps[0].h:null;
 }
