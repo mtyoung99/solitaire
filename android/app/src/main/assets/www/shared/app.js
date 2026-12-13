@@ -273,10 +273,10 @@ function solverHint(){
 let hinting=false;
 $('hintBtn').addEventListener('click',async()=>{
   if(!G||G.over||hinting)return;clearHint();let m=null,text=null;
-  if(G.win&&SOLV[G.mode]){
+  if((G.win||COACH.solves(G))&&SOLV[G.mode]){ // winnable deals, or (with the coach on) any deal it knows can still be won: follow the solver
     hinting=true;if(G.mode==='spider'){tip('Thinking…',0);await new Promise(r=>setTimeout(r,40))}
     const h=solverHint();hinting=false;
-    if(h&&h.lost){SND.blocked();tip('I can\'t find a way to win from here. Rewind goes back to the last point where this deal could still be won.',0,'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tX">Keep playing</button></div>');return}
+    if(h&&h.lost&&G.win){SND.blocked();tip('I can\'t find a way to win from here. Rewind goes back to the last point where this deal could still be won.',0,'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tX">Keep playing</button></div>');return}
     if(h&&h.m&&(h.m.k!=='move'||h.m.cards)){m=h.m;text=h.text||(K.explain(G,m)+(h.extra||''))}
   }
   if(!m)m=K.bestMove(G);

@@ -21,6 +21,9 @@ An optional coach (Off/On when you deal, or the switch in Style; off by default)
   the deal can still be won, and warns you if that move lost it ("Undo" then shows a move that
   keeps it winnable). Spider's solver is too slow to run after every move, so Spider gets tips only.
 - If you sit still for 40 seconds it nudges you towards where to look, with "Show me" for the full hint.
+The coach never contradicts Hint: its "better move" is always the move Hint would show. In winnable
+deals (and, with the coach on, in any Klondike/FreeCell/Pyramid deal the solver knows can still be
+won) Hint follows the solver's winning line and the coach only warns about losing moves.
 Code: `shared/coach.js`.
 
 ## Editing

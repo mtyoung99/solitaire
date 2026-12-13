@@ -65,12 +65,16 @@ function after(said){
   if(!said&&!guided)review(Gb,a);
   check(Gb);
 }
+/* The coach never contradicts Hint: when Hint follows the solver (winnable deals, or a line the coach
+   has shown), the coach only speaks up about moves that lose the deal; otherwise its "better move"
+   is exactly the move Hint would have shown. */
 function review(Gb,a){
+  if((Gb.win&&SOLV[Gb.mode])||solves(Gb))return;
   const pm=asMove(Gb,a);if(!pm)return;
   if(strong(Gb,pm))return; // the player's own move got something done
+  const hm=K.bestMove(Gb);if(!hm||hm.weak||key(hm)===key(a))return; // Hint would have shown this very move
   /* 1. a clearly better move that is now gone */
-  let best=null,bs=-1e9;
-  for(const m of K.allMoves(Gb)){if(key(m)===key(a)||!strong(Gb,m))continue;const r=K.rateMove(Gb,m);if(r>bs&&!still(G,m,ids(Gb,m))){bs=r;best=m}}
+  const best=strong(Gb,hm)&&!still(G,hm,ids(Gb,hm))?hm:null;
   if(best){
     const lead=a.k==='draw'?(Gb.mode==='pyramid'?'Before turning another card, look again: ':'Before turning more cards, look at the table: '):a.k==='deal'?'Before dealing, look at the table: ':'Better first: ';
     alt=best;say(lead+lc(K.explain(Gb,best)),9000,btns(['cUndo','Undo, show me',1],['cX','Got it']));return;
@@ -121,7 +125,8 @@ function tick(){
   if(['tut','setup','style','help','winModal'].some(id=>$(id)&&!$(id).hidden))return;
   if(++idle<IDLE)return;
   const s=sig(G);if(nudged===s)return;nudged=s;idle=0;
-  let m=null;if(PLAN&&PLAN.id===G.id){const st=PLAN.steps.slice().reverse().find(x=>x.sig===s);if(st)m=st.h.m}
+  let m=null;
+  if((G.win||solves(G))&&SOLV[G.mode]){const h=solverHint();if(h&&h.lost&&G.win)return;if(h&&h.m&&(h.m.k!=='move'||h.m.cards))m=h.m} // the same move Hint would show
   if(!m)m=K.bestMove(G);if(!m)return;
   say(where(G,m),0,btns(['cShow','Show me',1],['cX','Not now']));
 }
@@ -137,6 +142,9 @@ $('tip').addEventListener('click',e=>{
   if(id==='cShow')$('hintBtn').click();
 });
 
+/* With the coach on, Hint follows the solver in any deal the coach knows can still be won,
+   so Hint never suggests a move the coach would then call a losing one. */
+function solves(H){return on()&&!!LIM[H.mode]&&!!SOLV[H.mode]&&(!!planKey(H)||status(H)===true)}
 function reset(){pending=null;seq++;idle=0;alt=null;hide()}
 /* switching the coach on: say once what it does */
 function intro(){
@@ -146,5 +154,5 @@ function intro(){
   try{localStorage.setItem('sol-coach-intro','1')}catch(e){}
   say('I\'ll point out better moves, warn you if a move loses the deal, and nudge you if you\'re stuck. Turn me off in Style.',7000);
 }
-return{act,hinted,after,reset,hide,intro};
+return{act,hinted,after,reset,hide,intro,solves};
 })();
