@@ -80,10 +80,12 @@ function openSetup(m){
   SU=Object.assign({},M.def,saved);
   $('suTitle').textContent=M.name;$('suSub').textContent=M.d;
   $('suOpts').innerHTML=Object.entries(M.opts).map(([k,vals])=>`<div data-row="${k}"><div class="lbl">${OLAB[k]}</div><div class="chipset" data-k="${k}">${vals.map(v=>`<button data-v="${v}" aria-pressed="${SU[k]==v}">${optLabel(k,v)}</button>`).join('')}</div></div>`).join('');
-  wnote();const sv=loadSave(m);$('suResume').hidden=!sv;$('suRestart').hidden=!sv;$('suRewind').hidden=!(sv&&sv.G.win&&SOLV[m]);$('suStart').textContent=sv?'Start a new deal':'Deal';
+  drawCoach();wnote();const sv=loadSave(m);$('suResume').hidden=!sv;$('suRestart').hidden=!sv;$('suRewind').hidden=!(sv&&sv.G.win&&SOLV[m]);$('suStart').textContent=sv?'Start a new deal':'Deal';
   $('setup').hidden=false;
 }
 $('suOpts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.parentNode.dataset.k;SU[k]=+b.dataset.v;[...b.parentNode.children].forEach(x=>x.setAttribute('aria-pressed',x===b));wnote()});
+function drawCoach(){$('suCoach').innerHTML=[[0,'Off'],[1,'On']].map(([v,n])=>`<button data-v="${v}" aria-pressed="${!!OPT.coach===!!v}">${n}</button>`).join('')}
+$('suCoach').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;OPT.coach=b.dataset.v==='1';saveOPT();drawCoach();SND.tick()});
 function wnote(){const row=document.querySelector('#suOpts [data-row=lvl]');if(row)row.hidden=!(SU.win&&hasRate(mode,SU));$('suWn').innerHTML=!SU.win?'':hasWin(mode,SU)?'Each of these deals has been beaten by a computer that could see every card, so a win is always possible. You still have to find it.'+(hasRate(mode,SU)?' Difficulty is how often a strong player who can\'t peek wins it: Easy 70% or more, Medium 35 to 69%, Hard under 35%.':''):'Winnable deals aren\'t offered for 4 suits, so you\'ll get a random deal.'}
 $('suRewind').addEventListener('click',()=>{const o=loadSave(mode);$('setup').hidden=true;if(!o)return;if(!(G&&G.id===o.G.id&&!G.over)){G=o.G;hist=o.hist||[]}enter();setTimeout(rewind,400)});
 $('suRestart').addEventListener('click',()=>{const o=loadSave(mode);$('setup').hidden=true;if(o)restart(o.G)});
@@ -108,7 +110,7 @@ function deal(m,o){
 function enter(){
   view='game';['home','game','stats'].forEach(s=>$(s).hidden=s!=='game');
   $('cards').innerHTML='';els.clear();sel=null;clearHint();$('tip').hidden=true;
-  requestAnimationFrame(()=>{render();save()});
+  requestAnimationFrame(()=>{render();save();COACH.reset();if($('tut').hidden)COACH.intro()});
   let seen=false;try{seen=localStorage.getItem('sol-tut-'+G.mode)}catch(e){}if(!seen)openTut(G.mode);
 }
 function goHome(){save();view='home';['home','game','stats'].forEach(s=>$(s).hidden=s!=='home');drawHome()}
@@ -178,20 +180,21 @@ new ResizeObserver(()=>{if(view==='game')render()}).observe($('board'));
 let hintIds=new Set(),hintSrc=new Set(),hintSlot=null;
 function clearHint(){hintIds=new Set();hintSrc=new Set();hintSlot=null;clearTimeout(hintT)}
 function snap(){hist.push(JSON.stringify(G));if(hist.length>200)hist.shift()}
-function tip(html,ms=3600,btns){const t=$('tip');t.innerHTML=html+(btns||'');t.hidden=false;clearTimeout(t._h);if(ms)t._h=setTimeout(()=>{t.hidden=true},ms)}
+function tip(html,ms=3600,btns){const t=$('tip');t.innerHTML=html+(btns||'');delete t.dataset.coach;t.hidden=false;clearTimeout(t._h);if(ms)t._h=setTimeout(()=>{t.hidden=true},ms)}
 function after(res){
   clearHint();sel=null;
-  if(res&&res.run){SND.good();tip('Run complete! It moves off the table.',2200)}
-  if(!G.over&&K.won(G)){G.over=true;win();}
+  let said=false;COACH.hide();
+  if(res&&res.run){SND.good();tip('Run complete! It moves off the table.',2200);said=true}
+  if(!G.over&&K.won(G)){G.over=true;win();said=true}
   else if(!G.over){
     const m=K.bestMove(G);
-    if(!m)tip(G.win?'No moves left. This deal can be won: Rewind takes you back to the last point where it still could be.':'No moves left. Undo a few moves or start a new deal.',0,G.win?'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tRe">Restart</button><button id="tNew">New deal</button></div>':'<div class="tb"><button id="tUndo">Undo</button><button id="tRe">Restart</button><button class="pri" id="tNew">New deal</button></div>');
-    else if(G.mode==='klondike'&&G.idle>=2&&m.k==='draw'&&!G._stuckShown){G._stuckShown=true;
+    if(!m){said=true;tip(G.win?'No moves left. This deal can be won: Rewind takes you back to the last point where it still could be.':'No moves left. Undo a few moves or start a new deal.',0,G.win?'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tRe">Restart</button><button id="tNew">New deal</button></div>':'<div class="tb"><button id="tUndo">Undo</button><button id="tRe">Restart</button><button class="pri" id="tNew">New deal</button></div>');}
+    else if(G.mode==='klondike'&&G.idle>=2&&m.k==='draw'&&!G._stuckShown){G._stuckShown=true;said=true;
       const h=G.win?solverHint():null;
       if(h&&!h.lost)tip('You\'ve been through the stock twice with nothing new to play, but this deal can still be won from here. The way forward is a move that\'s easy to miss.',0,'<div class="tb"><button id="tHint" class="pri">Show next move</button><button id="tX">Got it</button></div>');
       else tip(G.win?'You\'ve been through the stock twice with nothing new to play, and I can\'t find a way to win from here. Rewind goes back to the last point where this deal could still be won.':'You\'ve been through the stock twice with nothing new to play. This deal may be stuck.',0,G.win?'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tRe">Restart</button><button id="tNew">New deal</button></div>':'<div class="tb"><button id="tUndo">Undo</button><button id="tRe">Restart</button><button class="pri" id="tNew">New deal</button></div>')}
   }
-  save();render();
+  save();render();COACH.after(said);
 }
 $('tip').addEventListener('click',e=>{if(e.target.id==='tUndo'){$('tip').hidden=true;undo()}if(e.target.id==='tNew'){$('tip').hidden=true;openSetup(G.mode)}if(e.target.id==='tRe'){$('tip').hidden=true;restart(G)}if(e.target.id==='tRw'){rewind()}if(e.target.id==='tX'){$('tip').hidden=true}if(e.target.id==='tHint'){$('tip').hidden=true;$('hintBtn').click()}});
 /* Rewind: find the latest point in your history from which the deal can still be won.
@@ -212,21 +215,21 @@ async function rewind(){
   busy=false;rewinding=false;
   if(lo<0){if(G.seed!=null&&G.win){restart(G);tip('The deal stopped being winnable further back than your saved moves go, so it starts over from the beginning.',5000)}else tip('Couldn\'t find a point where this deal could still be won.',4000);return}
   const back=last-lo,t0=G.t0;G=states[lo];G.over=false;G.t0=t0;G._stuckShown=false;hist=hist.slice(0,lo);
-  clearHint();sel=null;save();render();SND.tick();
+  clearHint();sel=null;save();render();SND.tick();COACH.reset();
   tip(`Back ${back} move${back>1?'s':''}, to the last point where this deal could still be won. Try a different move from here.`,5000);
 }
 function doMove(m){
-  snap();const res=K.move(G,m);
+  COACH.act({k:'move',from:m.from,n:m.n,to:m.to});snap();const res=K.move(G,m);
   if(m.to.p==='f')SND.home();else SND.place();
   if(res.flipped)setTimeout(()=>SND.flick(),90);
   after(res);
 }
 function doDraw(){
-  if(G.mode==='spider'){const st=K.spiderDeal(JSON.parse(JSON.stringify(G)));if(st.err){tip(st.err+'.');SND.blocked();return}snap();const r=K.spiderDeal(G);SND.deal();after({run:r.runs&&r.runs[0]});return}
+  if(G.mode==='spider'){const st=K.spiderDeal(JSON.parse(JSON.stringify(G)));if(st.err){tip(st.err+'.');SND.blocked();return}COACH.act({k:'deal'});snap();const r=K.spiderDeal(G);SND.deal();after({run:r.runs&&r.runs[0]});return}
   const before=JSON.stringify(G),r=K.draw(G);if(!r){SND.blocked();tip(G.mode==='pyramid'?'No more trips through the stock.':'Nothing left to draw.');return}
-  hist.push(before);if(hist.length>200)hist.shift();SND.flick();after();
+  COACH.act({k:'draw'});hist.push(before);if(hist.length>200)hist.shift();SND.flick();after();
 }
-function undo(){if(!hist.length||busy)return;G=JSON.parse(hist.pop());G.over=false;SND.tick();$('tip').hidden=true;clearHint();sel=null;save();render()}
+function undo(){if(!hist.length||busy)return;G=JSON.parse(hist.pop());G.over=false;SND.tick();$('tip').hidden=true;clearHint();sel=null;save();render();COACH.reset()}
 $('undoBtn').addEventListener('click',undo);
 /* For winnable deals, Hint follows the solver's actual winning line, so it never leads into a dead end. */
 const ccode=c=>c.s*13+c.r-1;
@@ -277,16 +280,22 @@ $('hintBtn').addEventListener('click',async()=>{
     if(h&&h.m&&(h.m.k!=='move'||h.m.cards)){m=h.m;text=h.text||(K.explain(G,m)+(h.extra||''))}
   }
   if(!m)m=K.bestMove(G);
+  COACH.hinted(m);
+  SND.hint();if(OPT.explain||!m)tip(text||K.explain(G,m),5200);else $('tip').hidden=true;showMove(m);
+});
+/* light up a move on the table: the cards to move and where they go */
+function showMove(m){
+  clearHint();
   if(m){
     if(m.k==='draw'||m.k==='deal')hintSlot={p:'s'};
     else if(m.k==='pair'){[m.a,m.b].forEach(r=>{if(!r)return;const c=K.pyRefCard(G,r);if(c){hintIds.add(c.id);hintSrc.add(c.id)}})}
     else{m.cards.forEach(c=>{hintIds.add(c.id);hintSrc.add(c.id)});const dp=m.to.p==='c'?[]:K.pile(G,m.to);if(dp&&dp.length)hintIds.add(K.top(dp).id);else hintSlot=m.to}
     if(m.k==='draw'||m.k==='deal'){const st=G.stock[G.stock.length-1];if(st)hintIds.add(st.id)}
   }
-  SND.hint();if(OPT.explain||!m)tip(text||K.explain(G,m),5200);else $('tip').hidden=true;render();hintT=setTimeout(()=>{clearHint();render()},3200);
-});
+  render();hintT=setTimeout(()=>{clearHint();render()},3200);
+}
 $('finBtn').addEventListener('click',()=>{
-  if(busy)return;busy=true;snap();
+  if(busy)return;busy=true;COACH.act(null);snap();
   const step=()=>{const m=K.finishStep(G);if(!m){busy=false;after();return}K.move(G,m);SND.home();render();setTimeout(step,110)};step();
 });
 function win(){
@@ -321,8 +330,8 @@ function tapCard(id){
   if(G.mode==='pyramid'){
     const ref=a.ref.p==='py'?{p:'py',i:a.ref.i}:a.ref.p==='w'&&a.k===G.waste.length-1?{p:'w'}:null;
     if(!ref||!K.pyRefCard(G,ref)){shake(id);if(ref&&ref.p==='py')tip('That card is still covered. Clear the two cards below it first.',2600);return}
-    if(K.pyCanPair(G,ref,null)){snap();K.pyRemove(G,ref,null);SND.home();after();return}
-    if(sel&&sel.id!==id){if(K.pyCanPair(G,sel.ref,ref)){snap();K.pyRemove(G,sel.ref,ref);SND.home();after();return}
+    if(K.pyCanPair(G,ref,null)){COACH.act({k:'pair',a:ref,b:null});snap();K.pyRemove(G,ref,null);SND.home();after();return}
+    if(sel&&sel.id!==id){if(K.pyCanPair(G,sel.ref,ref)){COACH.act({k:'pair',a:sel.ref,b:ref});snap();K.pyRemove(G,sel.ref,ref);SND.home();after();return}
       const x=K.pyRefCard(G,sel.ref),y=a.c;tip(`${K.nm(x)} and ${K.nm(y)} add up to ${x.r+y.r}, not 13.`,2400);SND.blocked();sel={id,ref};render();return}
     sel=sel&&sel.id===id?null:{id,ref};SND.tick();render();return;
   }
@@ -355,7 +364,7 @@ function endDrag(e){
   const br=$('board').getBoundingClientRect(),x=e.clientX-br.left,y=e.clientY-br.top;
   if(G.mode==='pyramid'){
     const from=p.a.ref.p==='py'?{p:'py',i:p.a.ref.i}:{p:'w'};let done=false;
-    for(const[id,q]of L.pos){if(id===p.id)continue;const g=L.g;if(x>=q.x&&x<=q.x+g.cw&&y>=q.y&&y<=q.y+g.ch){const to=q.ref.p==='py'?{p:'py',i:q.ref.i}:q.ref.p==='w'&&q.k===G.waste.length-1?{p:'w'}:null;if(to&&K.pyCanPair(G,from,to)){snap();K.pyRemove(G,from,to);SND.home();after();done=true;break}}}
+    for(const[id,q]of L.pos){if(id===p.id)continue;const g=L.g;if(x>=q.x&&x<=q.x+g.cw&&y>=q.y&&y<=q.y+g.ch){const to=q.ref.p==='py'?{p:'py',i:q.ref.i}:q.ref.p==='w'&&q.k===G.waste.length-1?{p:'w'}:null;if(to&&K.pyCanPair(G,from,to)){COACH.act({k:'pair',a:from,b:to});snap();K.pyRemove(G,from,to);SND.home();after();done=true;break}}}
     if(!done){SND.blocked();render()}return;
   }
   const from=p.a.ref.p==='t'?{p:'t',i:p.a.ref.i}:p.a.ref;
@@ -404,7 +413,7 @@ $('musSet').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 $('musVol').addEventListener('input',e=>{SO.vol=+e.target.value;saveSO();SND.music()});
 const openStyle=()=>{drawStyle();$('style').hidden=false;$('style').querySelector('.sheet').scrollTop=0};
 $('hStyle').addEventListener('click',openStyle);$('gStyle').addEventListener('click',openStyle);
-$('styDone').addEventListener('click',()=>{$('style').hidden=true});
+$('styDone').addEventListener('click',()=>{$('style').hidden=true;COACH.intro()});
 $('style').addEventListener('click',e=>{if(e.target.id==='style')$('style').hidden=true});
 
 /* ---------- tutorials ---------- */
@@ -419,7 +428,7 @@ function drawTut(){
   $('tDots').innerHTML=S.map((_,i)=>`<i class="${i===ti?'on':''}"></i>`).join('');
   $('tBack').textContent=ti?'Back':'Close';$('tNext').textContent=ti===S.length-1?(view==='game'?'Play':'Done'):'Next';
 }
-function closeTut(){$('tut').hidden=true;try{localStorage.setItem('sol-tut-'+tm,'1')}catch(e){}}
+function closeTut(){$('tut').hidden=true;try{localStorage.setItem('sol-tut-'+tm,'1')}catch(e){}COACH.intro()}
 $('tBack').addEventListener('click',()=>{if(ti){ti--;drawTut()}else closeTut()});
 $('tNext').addEventListener('click',()=>{if(ti<tutOf(tm).length-1){ti++;drawTut()}else closeTut()});
 $('tRules').addEventListener('click',()=>{closeTut();$('hlTitle').textContent=MODES[tm].name+' rules';$('hlRules').innerHTML=MODES[tm].rules.map(r=>`<li>${esc(r)}</li>`).join('');$('help').hidden=false});
@@ -527,4 +536,4 @@ window.__back=()=>{
   if(view!=='home'){goHome();return true}
   return false;
 };
-window.__sol={solverHint:()=>solverHint(),rewind:()=>rewind(),get G(){return G},get hist(){return hist},restart:g=>restart(g),staticCard,act:m=>{if(m.k==='draw'||m.k==='deal')doDraw();else if(m.k==='pair'){snap();K.pyRemove(G,m.a,m.b);after()}else doMove(m)}};
+window.__sol={solverHint:()=>solverHint(),rewind:()=>rewind(),get G(){return G},get hist(){return hist},restart:g=>restart(g),staticCard,act:m=>{if(m.k==='draw'||m.k==='deal')doDraw();else if(m.k==='pair'){COACH.act(m);snap();K.pyRemove(G,m.a,m.b);after()}else doMove(m)}};
