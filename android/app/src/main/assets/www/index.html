@@ -81,6 +81,7 @@ h1,h2{white-space:nowrap}
 .board{flex:1;min-height:0;position:relative;touch-action:none}
 .tip{flex:none;background:var(--card);color:var(--cink);border-radius:14px;padding:9px 12px;font-size:14.5px;line-height:1.4;text-align:center;box-shadow:0 8px 20px -12px rgba(0,0,0,.6)}
 .tip[hidden]{display:none}.tip b{color:var(--red)}
+.tip .cl{font-size:13.5px;color:var(--cmute);margin-top:4px}.tip .cn{color:inherit}
 .tip .cb{display:inline-block;background:var(--gold);color:#3a2b00;font-weight:700;font-size:12px;line-height:1.5;padding:0 8px;border-radius:9px;margin-right:6px;vertical-align:1px}
 .tip .tb{display:flex;gap:8px;justify-content:center;margin-top:8px}
 .tip .tb button{height:38px;padding:0 16px;border-radius:19px;background:var(--btn);font-weight:600}
@@ -184,7 +185,7 @@ h1,h2{white-space:nowrap}
 <div class="modal" id="setup" hidden><div class="sheet" role="dialog" aria-labelledby="suTitle">
 <h2 id="suTitle">Klondike</h2><p id="suSub"></p>
 <div id="suOpts"></div><p class="wn" id="suWn"></p>
-<div class="lbl">Coach</div><div class="chipset c2" id="suCoach"></div>
+<div class="lbl">Coach</div><div class="chipset c2" id="suCoach"></div><p class="wn" id="suCoachN">The coach walks you through a winnable deal, one move at a time, and explains each move.</p>
 <button class="big" id="suStart">Deal</button>
 <button class="ghost" id="suResume">Resume saved game</button>
 <button class="ghost" id="suRewind">Rewind to last winnable point</button>
@@ -222,7 +223,6 @@ h1,h2{white-space:nowrap}
 <div class="lbl">Show</div>
 <div class="orow">Time and moves<button class="sw" role="switch" data-o="timer" aria-label="Show time and moves"></button></div>
 <div class="orow">Hint explanations<button class="sw" role="switch" data-o="explain" aria-label="Explain hints in words"></button></div>
-<div class="orow">Coach: tips as you play<button class="sw" role="switch" data-o="coach" aria-label="Coach: tips as you play"></button></div>
 <div class="orow">Sliding cards<button class="sw" role="switch" data-o="motion" aria-label="Card movement"></button></div>
 <div class="orow" id="flowRow">Moving liquid<button class="sw" role="switch" data-o="flow" aria-label="Moving liquid table"></button></div>
 <div class="lbl">Sound effects</div><div class="chipset c2" id="sfxSet"></div>

@@ -1,27 +1,20 @@
-/* Coach: an optional helper that watches your play (switch it on in Style or when you deal).
-   - After a move, it points out a clearly better move you passed up, or a move that hurts
-     (splitting a same-suit run in Spider, wasting a free cell in FreeCell). Undo puts things back
-     and lights up the better move.
-   - In Klondike, FreeCell and Pyramid it quietly checks with the solver, a moment after each move,
-     whether the deal can still be won. If your move is the one that lost it, it says so.
-     (Spider's solver is too slow to run after every move on a phone, so Spider gets tips only.)
-   - If you sit on a position for a while, it nudges you towards where to look, without giving the
-     move away. "Show me" turns the nudge into a full hint.
-   Uses the app's globals from shared/app.js (G, hist, PLAN, tip, undo, showMove, solverHint, sig). */
+/* Coach: a guided game. Pick Coach "Guided game" when you deal and the coach walks you through a
+   whole winnable deal, one move at a time: it lights up the next move, says what it is and why, and
+   adds a short strategy lesson the first time each idea comes up. Tap the lit-up cards (or "Do it for
+   me"). You can play a different move: the coach works out a new winning line from there, or tells
+   you if that move lost the deal. Ordinary games are left alone: Hint is there for those.
+   Works the same in Klondike, Spider, FreeCell and Pyramid. The steps come from the solver's winning
+   line (the same one Hint follows in winnable deals).
+   Uses the app's globals from shared/app.js (G, hist, view, busy, PLAN, tip, undo, showMove,
+   clearHint, render, save, solverHint, doMove, doDraw, after, snap). */
 const COACH=(()=>{
-let pending=null,hintKey=null,seq=0,idle=0,nudged=null,warned=null,alt=null;
-const known=new Map(); // position -> true (can be won), false (can't), null (solver gave up)
-const LIM={klondike:40000,freecell:40000,pyramid:150000};
-const IDLE=40; // seconds without a move before a nudge
-const on=()=>!!OPT.coach;
-const clone=H=>JSON.parse(JSON.stringify(H));
+let cur=null,pending=null,seq=0;
 const B='<span class="cb">Coach</span>';
 const btns=(...b)=>'<div class="tb">'+b.map(([id,t,pri])=>`<button id="${id}"${pri?' class="pri"':''}>${t}</button>`).join('')+'</div>';
-function say(html,ms,b){tip(B+html,ms,b);$('tip').dataset.coach='1'}
+const on=()=>!!(G&&G.coach&&!G.over&&view==='game');
+function say(html,b){tip(B+html,0,b);$('tip').dataset.coach='1'}
 function hide(){const t=$('tip');if(t.dataset.coach&&!t.hidden){t.hidden=true;delete t.dataset.coach}}
-const lc=s=>s.charAt(0).toLowerCase()+s.slice(1);
 
-/* the same move, written the same way whether it came from a tap, a drag, a hint or the solver */
 const rk=r=>r?r.p+(r.i==null?'':r.i):'-';
 function key(m){
   if(!m)return null;
@@ -29,130 +22,83 @@ function key(m){
   if(m.k==='pair')return'pair:'+[rk(m.a),rk(m.b)].sort().join('+');
   return rk(m.from)+'>'+rk(m.to)+'#'+m.n;
 }
-/* turn what the player did into a move the engine can rate, in the position before it */
-function asMove(H,a){
-  if(a.k!=='move')return a;
-  const k0=a.from.p==='t'?H.t[a.from.i].length-a.n:undefined,cards=K.grab(H,a.from,k0);
-  return cards?{k:'move',from:a.from,n:a.n,to:a.to,k0,cards}:null;
-}
-/* a move that clearly gets something done */
-function strong(H,m){
-  if(!m)return null;
-  if(m.k==='pair')return'pair';
-  if(m.k!=='move'||!m.cards)return null;
-  if(K.rateMove(H,m)<=-100)return null;
-  const src=m.from.p==='t'?H.t[m.from.i]:null,under=src&&m.k0>0?src[m.k0-1]:null;
-  if(m.to.p==='f'&&H.mode!=='spider')return'found';
-  if(under&&!under.u)return'reveal';
-  if(H.mode==='freecell'&&under&&[0,1,2,3].some(j=>K.canPlace(H,[under],{p:'f',i:j})))return'free';
-  if((H.mode==='spider'||H.mode==='freecell')&&src&&m.k0===0&&m.to.p==='t'&&H.t[m.to.i].length)return'empty';
-  return null;
-}
-const ids=(H,m)=>m.k==='pair'?[m.a,m.b].filter(Boolean).map(r=>K.pyRefCard(H,r).id).sort().join('+'):m.cards[0].id+'>'+m.to.p;
-/* is the same useful move still there after what the player did? */
-function still(H,b,idB){return K.allMoves(H).some(m=>strong(H,m)&&ids(H,m)===idB)}
 
-/* ---------- after each move ---------- */
-function act(a){pending=a;idle=0}
-function hinted(m){hintKey=key(m);idle=0}
-function planKey(H){ // the solver's next step from this position, if a plan is already worked out
-  if(!PLAN||!G||PLAN.id!==G.id)return null;const s=sig(H),st=PLAN.steps.slice().reverse().find(x=>x.sig===s);return st?key(st.h.m):null;
-}
-function after(said){
-  const a=pending;pending=null;
-  if(!on()||!a||!G||G.over||!hist.length)return;
-  const Gb=JSON.parse(hist[hist.length-1]),ak=key(a),guided=ak===hintKey||ak===planKey(Gb);hintKey=null;alt=null;
-  if(!said&&!guided)review(Gb,a);
-  check(Gb);
-}
-/* The coach never contradicts Hint: when Hint follows the solver (winnable deals, or a line the coach
-   has shown), the coach only speaks up about moves that lose the deal; otherwise its "better move"
-   is exactly the move Hint would have shown. */
-function review(Gb,a){
-  if((Gb.win&&SOLV[Gb.mode])||solves(Gb))return;
-  const pm=asMove(Gb,a);if(!pm)return;
-  if(strong(Gb,pm))return; // the player's own move got something done
-  const hm=K.bestMove(Gb);if(!hm||hm.weak||key(hm)===key(a))return; // Hint would have shown this very move
-  /* 1. a clearly better move that is now gone */
-  const best=strong(Gb,hm)&&!still(G,hm,ids(Gb,hm))?hm:null;
-  if(best){
-    const lead=a.k==='draw'?(Gb.mode==='pyramid'?'Before turning another card, look again: ':'Before turning more cards, look at the table: '):a.k==='deal'?'Before dealing, look at the table: ':'Better first: ';
-    alt=best;say(lead+lc(K.explain(Gb,best)),9000,btns(['cUndo','Undo, show me',1],['cX','Got it']));return;
+/* ---------- strategy lessons: each one is shown the first time it comes up in a game ---------- */
+const SUITN=['spades','hearts','diamonds','clubs'];
+function lesson(H,m){
+  const mode=H.mode;
+  if(m.k==='draw')return mode==='pyramid'?['pdraw','When nothing pairs up, turn over the next stock card. Trips through the stock are limited, so pair everything you can first.']:['draw','When nothing on the table helps, turn over the stock. You can go through it as many times as you like.'];
+  if(m.k==='deal')return['deal','Deal a new row only when the table has nothing useful left: it drops a card on top of every column.'];
+  if(m.k==='pair'){
+    const w=m.a.p==='w'||(m.b&&m.b.p==='w');
+    if(!m.b)return['pking','Kings are worth 13 on their own, so they come off without a partner.'];
+    if(w)return['pwaste','Use the waste card while it\'s on top. Once you turn over the next card it\'s buried until the next trip through the stock.'];
+    return['pyr','Each pair you clear uncovers cards above it. Work your way up towards the top of the pyramid.'];
   }
-  /* 2. a move that does harm */
-  if(pm.k!=='move')return;
-  const src=pm.from.p==='t'?Gb.t[pm.from.i]:null,under=src&&pm.k0>0?src[pm.k0-1]:null,c=pm.cards[0];
-  const splits=under&&under.u&&(Gb.mode==='spider'?(under.s===c.s&&under.r===c.r+1):(K.red(under)!==K.red(c)&&under.r===c.r+1));
-  let why=null;
-  if(Gb.mode==='spider'&&splits&&!(pm.to.p==='t'&&Gb.t[pm.to.i].length&&K.top(Gb.t[pm.to.i]).s===c.s))why=`That splits up a run of ${['spades','hearts','diamonds','clubs'][c.s]}. Runs in one suit move together, so keeping them whole makes later moves easier.`;
-  else if(Gb.mode==='freecell'&&splits&&pm.to.p==='c')why='That breaks up a run to fill a free cell. Free cells are precious: use one when it frees a card you need.';
-  else if(Gb.mode==='freecell'&&splits&&pm.to.p==='t'&&!Gb.t[pm.to.i].length)why='That breaks up a run to fill an empty column. Empty columns are the most useful space in FreeCell, so save them for moves that free something.';
-  if(why){alt=null;say(why,8000,btns(['cUndo','Undo'],['cX','Got it']))}
+  if(!m.cards)return null;
+  const c=m.cards[0],src=m.from.p==='t'?H.t[m.from.i]:null,under=src&&m.k0>0?src[m.k0-1]:null,dest=m.to.p==='t'?H.t[m.to.i]:null;
+  if(m.from.p==='f')return['back','A card can come back down off a foundation when you need it to build on.'];
+  if(m.to.p==='f')return c.r===1?['ace','Aces always go straight to the foundations. Nothing can be built on an Ace on the table.']:['home','Sending a card home is safe once nothing on the table still needs it to build on.'];
+  if(m.to.p==='c')return['cell','Free cells are short-term parking. Use one to reach a card you need, then empty it again soon.'];
+  if(under&&!under.u)return['reveal','Turning over face-down cards is the main goal: every hidden card is one you can\'t use yet. The columns with the most hidden cards matter most.'];
+  if(dest&&!dest.length)return mode==='klondike'?['king','Only a King can fill an empty column, so it pays to choose the King that frees the most.']:['empty','An empty column is the most useful space on the table. Use it to unlock cards, not to store them.'];
+  if(m.from.p==='c')return['cellout','Moving cards out of the free cells keeps your options open for later.'];
+  if(m.from.p==='w')return['waste','Playing the waste card lets you reach the one underneath.'];
+  if(mode==='spider')return dest&&dest.length&&K.top(dest).s===c.s?['suit','Building in the same suit makes runs that move as one, and a full King-to-Ace run clears itself off the table.']:['any','In Spider any card can go on one a rank higher, but only same-suit runs move together, so mixed suits are a stopgap.'];
+  if(m.n>1)return['run',mode==='freecell'?'You can move a whole run at once when there are enough free cells and empty columns to shuffle it across.':'A run of face-up cards in order moves as one.'];
+  return['build','Building down in alternating colors keeps cards in order, ready to move together later.'];
 }
 
-/* ---------- can the deal still be won? ---------- */
-function status(H){
-  const s=sig(H);if(known.has(s))return known.get(s);
-  const lim=LIM[H.mode];let v=null;
-  try{const r=SOLV[H.mode].solve(clone(H),lim);v=r.ok?true:r.nodes<=lim?false:null}catch(e){v=null}
-  known.set(s,v);if(known.size>400)known.delete(known.keys().next().value);return v;
+/* ---------- the next step ---------- */
+function plan(){ // the next move on a winning line, with its explanation
+  const h=solverHint();
+  if(h&&h.lost)return{lost:true};
+  if(h&&h.m&&(h.m.k!=='move'||h.m.cards))return{m:h.m,text:h.text||(K.explain(G,h.m)+(h.extra||''))};
+  const m=K.bestMove(G);return m?{m,text:K.explain(G,m)}:null;
 }
-function check(Gb){
-  if(!LIM[G.mode]||!SOLV[G.mode])return;
-  const t=++seq;
-  setTimeout(()=>{ // wait for the cards to settle and for the player to pause
-    if(t!==seq||!on()||!G||G.over||view!=='game'||busy)return;
-    const now=sig(G);if(warned===now)return;
-    if(status(Gb)!==true)return;
-    if(status(G)===false){warned=now;alt=null;
-      say('Careful: after that move, this deal can\'t be won anymore.',0,btns(['cBack','Undo',1],['cX','Keep playing']));SND.blocked()}
-  },550);
+function show(lead=''){
+  if(!on())return;
+  const t=++seq,slow=G.mode==='spider'&&!(PLAN&&PLAN.id===G.id);
+  if(slow)say(lead+'Working out the next move…');
+  setTimeout(()=>{
+    if(t!==seq||!on())return;
+    const p=plan();cur=null;
+    if(!p){say(lead+'There are no moves left here.',btns(['coUndo','Undo',1],['coStop','Stop coaching']));return}
+    if(p.lost){say(lead+'I can\'t find a way to win from here. Undo to get back on the winning line.',btns(['coUndo','Undo',1],['coStop','Stop coaching']));SND.blocked();return}
+    cur=p.m;G._ls=G._ls||[];
+    const L=lesson(G,p.m),les=L&&!G._ls.includes(L[0])?(G._ls.push(L[0]),L[1]):'';
+    const first=!hist.length?'<div class="cl">Every move I show leads to a win. Tap the lit-up cards, or let me do it.</div>':'';
+    say(lead+`<b class="cn">Move ${G.moves+1}.</b> `+p.text+(les?`<div class="cl">${les}</div>`:'')+first,
+      btns(['coDo','Do it for me',1],['coStop','Stop coaching']));
+    showMove(p.m,true);
+  },slow?40:0);
 }
 
-/* ---------- nudges when you've been still a while ---------- */
-const ord=n=>['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth'][n];
-function where(H,m){
-  if(m.k==='draw')return H.mode==='pyramid'?'No pairs on show right now. Try the stock.':'Nothing on the table helps right now. Try the stock.';
-  if(m.k==='deal')return'Time to deal a new row from the stock.';
-  if(m.k==='pair')return(m.a.p==='w'||(m.b&&m.b.p==='w'))?'The top card of the waste pile can be used. What adds up to 13 with it?':m.b?'Two uncovered cards in the pyramid add up to 13. Can you spot them?':'There\'s a King you can take off.';
-  if(m.from.p==='w')return'Take a look at the waste pile.';
-  if(m.from.p==='c')return'Take a look at your free cells.';
-  if(m.from.p==='f')return'Sometimes a card comes back down off a foundation. Have a look there.';
-  return`Take a look at the ${ord(m.from.i)} column from the left.`;
+/* ---------- hooks from the app ---------- */
+function act(a){pending=a}
+function afterMove(){
+  const a=pending;pending=null;
+  if(!on()){cur=null;return}
+  show(a&&cur&&key(a)!==key(cur)?'You took a different move. ':'');
 }
-function tick(){
-  if(!on()||!G||view!=='game'||G.over||document.hidden||busy||!$('tip').hidden)return;
-  if(['tut','setup','style','help','winModal'].some(id=>$(id)&&!$(id).hidden))return;
-  if(++idle<IDLE)return;
-  const s=sig(G);if(nudged===s)return;nudged=s;idle=0;
-  let m=null;
-  if((G.win||solves(G))&&SOLV[G.mode]){const h=solverHint();if(h&&h.lost&&G.win)return;if(h&&h.m&&(h.m.k!=='move'||h.m.cards))m=h.m} // the same move Hint would show
-  if(!m)m=K.bestMove(G);if(!m)return;
-  say(where(G,m),0,btns(['cShow','Show me',1],['cX','Not now']));
+/* tapping a card of the move the coach lit up plays that exact move */
+function tap(from,cards){
+  if(!on()||!cur||cur.k!=='move'||!cards||!cur.cards)return null;
+  if(rk(from)!==rk(cur.from)||!cards.some(c=>cur.cards.some(x=>x.id===c.id)))return null;
+  return{from:cur.from,n:cur.n,to:cur.to};
 }
-setInterval(tick,1000);
+function reset(){pending=null;cur=null;seq++;hide();if(G&&G.coach)setTimeout(()=>show(),60)}
+function stop(){if(!G)return;G.coach=false;cur=null;seq++;hide();clearHint();render();save();tip('Coaching off. Hint is still there whenever you want it.',3000)}
 
-/* ---------- buttons on the coach's notes ---------- */
 $('tip').addEventListener('click',e=>{
-  const id=e.target.id;if(!/^c(Undo|Back|Show|X)$/.test(id))return;
-  $('tip').hidden=true;
-  if(id==='cUndo'){const m=alt;undo();if(m){hintKey=key(m);showMove(m)}}
-  if(id==='cBack'){undo();
-    const h=solverHint();if(h&&h.m&&!h.lost&&(h.m.k!=='move'||h.m.cards)){hintKey=key(h.m);say('This keeps the deal winnable: '+lc(h.text||(K.explain(G,h.m)+(h.extra||''))),7000);showMove(h.m)}}
-  if(id==='cShow')$('hintBtn').click();
+  const id=e.target.id;if(!/^co(Do|Stop|Undo)$/.test(id))return;
+  if(id==='coStop')return stop();
+  if(id==='coUndo'){undo();return}
+  if(id==='coDo'&&cur&&!busy){const m=cur;
+    if(m.k==='draw'||m.k==='deal')doDraw();
+    else if(m.k==='pair'){act(m);snap();K.pyRemove(G,m.a,m.b);SND.home();after()}
+    else doMove({from:m.from,n:m.n,to:m.to});
+  }
 });
-
-/* With the coach on, Hint follows the solver in any deal the coach knows can still be won,
-   so Hint never suggests a move the coach would then call a losing one. */
-function solves(H){return on()&&!!LIM[H.mode]&&!!SOLV[H.mode]&&(!!planKey(H)||status(H)===true)}
-function reset(){pending=null;seq++;idle=0;alt=null;hide()}
-/* switching the coach on: say once what it does */
-function intro(){
-  let seen=false;try{seen=localStorage.getItem('sol-coach-intro')}catch(e){}
-  if(seen||!on()||view!=='game')return;
-  clearTimeout(intro._t);if(!$('tip').hidden||!$('tut').hidden){intro._t=setTimeout(intro,6000);return}
-  try{localStorage.setItem('sol-coach-intro','1')}catch(e){}
-  say('I\'ll point out better moves, warn you if a move loses the deal, and nudge you if you\'re stuck. Turn me off in Style.',7000);
-}
-return{act,hinted,after,reset,hide,intro,solves};
+return{act,after:afterMove,reset,hide,show,tap,stop,get on(){return on()}};
 })();

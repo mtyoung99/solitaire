@@ -12,18 +12,14 @@ colors in four patterns; switches for time and moves, hint explanations, card mo
 Flow's movement; and sound.
 
 ## Coach
-An optional coach (Off/On when you deal, or the switch in Style; off by default) watches as you play:
-- After a move, it points out a clearly better move you just passed up (one that went to a
-  foundation, turned over a face-down card, freed a card or emptied a column), or a move that
-  hurts (splitting a same-suit run in Spider, using up a free cell or empty column in FreeCell).
-  "Undo, show me" takes the move back and lights up the better one.
-- In Klondike, FreeCell and Pyramid it checks with the solver, a moment after each move, whether
-  the deal can still be won, and warns you if that move lost it ("Undo" then shows a move that
-  keeps it winnable). Spider's solver is too slow to run after every move, so Spider gets tips only.
-- If you sit still for 40 seconds it nudges you towards where to look, with "Show me" for the full hint.
-The coach never contradicts Hint: its "better move" is always the move Hint would show. In winnable
-deals (and, with the coach on, in any Klondike/FreeCell/Pyramid deal the solver knows can still be
-won) Hint follows the solver's winning line and the coach only warns about losing moves.
+Pick Coach "Guided game" when you deal (Klondike, Spider, FreeCell or Pyramid) and the coach walks
+you through a whole winnable deal, one move at a time. It lights up the next move, says what it is
+and why, and adds a short strategy lesson the first time each idea comes up (aces go straight up,
+turning over hidden cards, free cells are short-term parking, and so on). Tap the lit-up cards or
+press "Do it for me". Play a different move and it works out a new winning line from there, or says
+it can't find one and offers Undo. "Stop coaching" turns the game into an ordinary one. Coached games
+show as "coached" in your results. Ordinary games get no coaching: Hint is there for those.
+The steps follow the solver's winning line, the same one Hint follows in winnable deals.
 Code: `shared/coach.js`.
 
 ## Editing

@@ -84,7 +84,7 @@ function openSetup(m){
   $('setup').hidden=false;
 }
 $('suOpts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.parentNode.dataset.k;SU[k]=+b.dataset.v;[...b.parentNode.children].forEach(x=>x.setAttribute('aria-pressed',x===b));wnote()});
-function drawCoach(){$('suCoach').innerHTML=[[0,'Off'],[1,'On']].map(([v,n])=>`<button data-v="${v}" aria-pressed="${!!OPT.coach===!!v}">${n}</button>`).join('')}
+function drawCoach(){$('suCoachN').hidden=!OPT.coach;$('suCoach').innerHTML=[[0,'Off'],[1,'Guided game']].map(([v,n])=>`<button data-v="${v}" aria-pressed="${!!OPT.coach===!!v}">${n}</button>`).join('')}
 $('suCoach').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;OPT.coach=b.dataset.v==='1';saveOPT();drawCoach();SND.tick()});
 function wnote(){const row=document.querySelector('#suOpts [data-row=lvl]');if(row)row.hidden=!(SU.win&&hasRate(mode,SU));$('suWn').innerHTML=!SU.win?'':hasWin(mode,SU)?'Each of these deals has been beaten by a computer that could see every card, so a win is always possible. You still have to find it.'+(hasRate(mode,SU)?' Difficulty is how often a strong player who can\'t peek wins it: Easy 70% or more, Medium 35 to 69%, Hard under 35%.':''):'Winnable deals aren\'t offered for 4 suits, so you\'ll get a random deal.'}
 $('suRewind').addEventListener('click',()=>{const o=loadSave(mode);$('setup').hidden=true;if(!o)return;if(!(G&&G.id===o.G.id&&!G.over)){G=o.G;hist=o.hist||[]}enter();setTimeout(rewind,400)});
@@ -92,7 +92,7 @@ $('suRestart').addEventListener('click',()=>{const o=loadSave(mode);$('setup').h
 function restart(g){
   if(g.seed==null){openSetup(g.mode);tip('This game was dealt before restarts were added, so start a new deal.',3500);return}
   const o=Object.assign({},g.opts,{seed:g.seed});delete o.win; // same game: it is not counted twice in your results
-  G=K.newGame(g.mode,o);G.id=g.id||gid();G.opts=Object.assign({},g.opts);G.win=!!g.win;G.pct=g.pct;hist=[];enter();SND.deal();
+  G=K.newGame(g.mode,o);G.id=g.id||gid();G.opts=Object.assign({},g.opts);G.win=!!g.win;G.pct=g.pct;G.coach=!!g.coach;hist=[];enter();SND.deal();
   tip('Same deal, fresh start.',2000);
 }
 $('suCancel').addEventListener('click',()=>{$('setup').hidden=true});
@@ -104,13 +104,14 @@ $('suStart').addEventListener('click',()=>{
 $('suResume').addEventListener('click',()=>{const o=loadSave(mode);$('setup').hidden=true;if(o){G=o.G;hist=o.hist||[];enter()}});
 $('suTut').addEventListener('click',()=>{$('setup').hidden=true;openTut(mode)});
 function deal(m,o){
+  if(OPT.coach&&hasWin(m,o))o=Object.assign({},o,{win:1}); // a guided game is always a winnable deal
   const ws=o.win?pickWin(m,o):null,go=Object.assign({},o);delete go.win;if(ws!=null)go.seed=ws;
-  G=K.newGame(m,go);G.id=gid();G.opts=Object.assign({},o);delete G.opts.seed;G.win=ws!=null;G.pct=ws!=null?rateOf(m,o,ws):null;hist=[];enter();SND.deal();
-  if(G.pct!=null)setTimeout(()=>tip(`<b>${LVL[level(G.pct)]} deal.</b> A strong player who ${G.mode==='pyramid'?'doesn\'t know the order of the stock':'can\'t see the face-down cards'} ${G.pct<=0?'almost never wins it':G.pct>=95?'nearly always wins it':'wins it about '+Math.round(G.pct/10)*10+'% of the time'}.`,5000),500)}
+  G=K.newGame(m,go);G.id=gid();G.opts=Object.assign({},o);delete G.opts.seed;G.win=ws!=null;G.pct=ws!=null?rateOf(m,o,ws):null;G.coach=!!OPT.coach;hist=[];enter();SND.deal();
+  if(G.pct!=null&&!G.coach)setTimeout(()=>tip(`<b>${LVL[level(G.pct)]} deal.</b> A strong player who ${G.mode==='pyramid'?'doesn\'t know the order of the stock':'can\'t see the face-down cards'} ${G.pct<=0?'almost never wins it':G.pct>=95?'nearly always wins it':'wins it about '+Math.round(G.pct/10)*10+'% of the time'}.`,5000),500)}
 function enter(){
   view='game';['home','game','stats'].forEach(s=>$(s).hidden=s!=='game');
   $('cards').innerHTML='';els.clear();sel=null;clearHint();$('tip').hidden=true;
-  requestAnimationFrame(()=>{render();save();COACH.reset();if($('tut').hidden)COACH.intro()});
+  requestAnimationFrame(()=>{render();save();COACH.reset()});
   let seen=false;try{seen=localStorage.getItem('sol-tut-'+G.mode)}catch(e){}if(!seen)openTut(G.mode);
 }
 function goHome(){save();view='home';['home','game','stats'].forEach(s=>$(s).hidden=s!=='home');drawHome()}
@@ -272,19 +273,19 @@ function solverHint(){
 }
 let hinting=false;
 $('hintBtn').addEventListener('click',async()=>{
-  if(!G||G.over||hinting)return;clearHint();let m=null,text=null;
-  if((G.win||COACH.solves(G))&&SOLV[G.mode]){ // winnable deals, or (with the coach on) any deal it knows can still be won: follow the solver
+  if(!G||G.over||hinting)return;if(G.coach){COACH.show();return} // a guided game: Hint just shows the coach's step again
+  clearHint();let m=null,text=null;
+  if(G.win&&SOLV[G.mode]){
     hinting=true;if(G.mode==='spider'){tip('Thinking…',0);await new Promise(r=>setTimeout(r,40))}
     const h=solverHint();hinting=false;
-    if(h&&h.lost&&G.win){SND.blocked();tip('I can\'t find a way to win from here. Rewind goes back to the last point where this deal could still be won.',0,'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tX">Keep playing</button></div>');return}
+    if(h&&h.lost){SND.blocked();tip('I can\'t find a way to win from here. Rewind goes back to the last point where this deal could still be won.',0,'<div class="tb"><button id="tRw" class="pri">Rewind</button><button id="tX">Keep playing</button></div>');return}
     if(h&&h.m&&(h.m.k!=='move'||h.m.cards)){m=h.m;text=h.text||(K.explain(G,m)+(h.extra||''))}
   }
   if(!m)m=K.bestMove(G);
-  COACH.hinted(m);
   SND.hint();if(OPT.explain||!m)tip(text||K.explain(G,m),5200);else $('tip').hidden=true;showMove(m);
 });
 /* light up a move on the table: the cards to move and where they go */
-function showMove(m){
+function showMove(m,keep){
   clearHint();
   if(m){
     if(m.k==='draw'||m.k==='deal')hintSlot={p:'s'};
@@ -292,7 +293,7 @@ function showMove(m){
     else{m.cards.forEach(c=>{hintIds.add(c.id);hintSrc.add(c.id)});const dp=m.to.p==='c'?[]:K.pile(G,m.to);if(dp&&dp.length)hintIds.add(K.top(dp).id);else hintSlot=m.to}
     if(m.k==='draw'||m.k==='deal'){const st=G.stock[G.stock.length-1];if(st)hintIds.add(st.id)}
   }
-  render();hintT=setTimeout(()=>{clearHint();render()},3200);
+  render();if(!keep)hintT=setTimeout(()=>{clearHint();render()},3200);
 }
 $('finBtn').addEventListener('click',()=>{
   if(busy)return;busy=true;COACH.act(null);snap();
@@ -336,6 +337,7 @@ function tapCard(id){
     sel=sel&&sel.id===id?null:{id,ref};SND.tick();render();return;
   }
   const cards=K.grab(G,a.ref,a.k);if(!cards){shake(id);if(!a.c.u)return;tip(G.mode==='spider'?'Only runs of the same suit move together.':'Those cards aren\'t in order, so they can\'t move together.',2400);return}
+  const cm=COACH.tap(a.ref.p==='t'?{p:'t',i:a.ref.i}:a.ref,cards);if(cm){doMove(cm);return} // in a guided game, the lit-up card makes the coach's move
   const to=autoDest(cards,a.ref);
   if(!to){shake(id);tip(`There's no place for the <b>${K.nm(cards[0])}</b> right now.`,2200);return}
   doMove({from:a.ref.p==='t'?{p:'t',i:a.ref.i}:a.ref,n:cards.length,to});
@@ -413,7 +415,7 @@ $('musSet').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 $('musVol').addEventListener('input',e=>{SO.vol=+e.target.value;saveSO();SND.music()});
 const openStyle=()=>{drawStyle();$('style').hidden=false;$('style').querySelector('.sheet').scrollTop=0};
 $('hStyle').addEventListener('click',openStyle);$('gStyle').addEventListener('click',openStyle);
-$('styDone').addEventListener('click',()=>{$('style').hidden=true;COACH.intro()});
+$('styDone').addEventListener('click',()=>{$('style').hidden=true});
 $('style').addEventListener('click',e=>{if(e.target.id==='style')$('style').hidden=true});
 
 /* ---------- tutorials ---------- */
@@ -428,7 +430,7 @@ function drawTut(){
   $('tDots').innerHTML=S.map((_,i)=>`<i class="${i===ti?'on':''}"></i>`).join('');
   $('tBack').textContent=ti?'Back':'Close';$('tNext').textContent=ti===S.length-1?(view==='game'?'Play':'Done'):'Next';
 }
-function closeTut(){$('tut').hidden=true;try{localStorage.setItem('sol-tut-'+tm,'1')}catch(e){}COACH.intro()}
+function closeTut(){$('tut').hidden=true;try{localStorage.setItem('sol-tut-'+tm,'1')}catch(e){}}
 $('tBack').addEventListener('click',()=>{if(ti){ti--;drawTut()}else closeTut()});
 $('tNext').addEventListener('click',()=>{if(ti<tutOf(tm).length-1){ti++;drawTut()}else closeTut()});
 $('tRules').addEventListener('click',()=>{closeTut();$('hlTitle').textContent=MODES[tm].name+' rules';$('hlRules').innerHTML=MODES[tm].rules.map(r=>`<li>${esc(r)}</li>`).join('');$('help').hidden=false});
@@ -445,7 +447,7 @@ function clean(r){
 }
 try{const a=JSON.parse(localStorage.getItem(RKEY));if(Array.isArray(a))a.forEach(r=>{const c=clean(r);if(c)RES.set(c.id,c)})}catch(e){}
 function saveRes(){try{localStorage.setItem(RKEY,JSON.stringify([...RES.values()]))}catch(e){}}
-const variant=g=>[MODES[g.mode].variant(g),g.win?(g.pct!=null?LVL[level(g.pct)].toLowerCase():'winnable'):''].filter(Boolean).join(' ');
+const variant=g=>[MODES[g.mode].variant(g),g.win?(g.pct!=null?LVL[level(g.pct)].toLowerCase():'winnable'):'',g.coach?'coached':''].filter(Boolean).join(' ');
 function record(g,status){
   if(!g||g.recorded)return;g.recorded=true;
   const r={id:g.id||gid(),mode:g.mode,status,t:g.t0||0,moves:g.moves||0,v:variant(g),at:Date.now(),synced:false};
